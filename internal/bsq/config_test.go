@@ -1162,3 +1162,65 @@ func TestResolveMaxParallelBuilders(t *testing.T) {
 		}
 	})
 }
+
+func TestResolveRuntimeConfig(t *testing.T) {
+	emptyEnv := func(string) string { return "" }
+
+	t.Run("defaults to rex", func(t *testing.T) {
+		got, err := ResolveRuntimeConfig("", t.TempDir(), emptyEnv)
+		if err != nil {
+			t.Fatalf("ResolveRuntimeConfig: %v", err)
+		}
+		if got != RuntimeRex {
+			t.Fatalf("got %q, want %q", got, RuntimeRex)
+		}
+	})
+
+	t.Run("reads bsq.env when env unset", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "bsq.env"), []byte("BSQ_RUNTIME=tmux\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err := ResolveRuntimeConfig("", dir, emptyEnv)
+		if err != nil {
+			t.Fatalf("ResolveRuntimeConfig: %v", err)
+		}
+		if got != RuntimeTmux {
+			t.Fatalf("got %q, want %q", got, RuntimeTmux)
+		}
+	})
+
+	t.Run("env overrides bsq.env and explicit overrides env", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "bsq.env"), []byte("BSQ_RUNTIME=tmux\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		env := func(k string) string {
+			if k == EnvRuntime {
+				return "headless"
+			}
+			return ""
+		}
+		got, err := ResolveRuntimeConfig("", dir, env)
+		if err != nil {
+			t.Fatalf("ResolveRuntimeConfig env: %v", err)
+		}
+		if got != RuntimeHeadless {
+			t.Fatalf("got %q, want %q", got, RuntimeHeadless)
+		}
+
+		gotExplicit, err := ResolveRuntimeConfig(" TMUX ", dir, env)
+		if err != nil {
+			t.Fatalf("ResolveRuntimeConfig explicit: %v", err)
+		}
+		if gotExplicit != RuntimeTmux {
+			t.Fatalf("got %q, want %q", gotExplicit, RuntimeTmux)
+		}
+	})
+
+	t.Run("invalid runtime returns error", func(t *testing.T) {
+		if _, err := ResolveRuntime("zellij"); err == nil {
+			t.Fatal("expected error for invalid runtime")
+		}
+	})
+}

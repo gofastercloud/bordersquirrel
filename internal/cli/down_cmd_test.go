@@ -84,6 +84,30 @@ func TestRunDownCmd_FlagsAndValidation(t *testing.T) {
 			t.Fatalf("unexpected stderr: %q", stderr.String())
 		}
 	})
+
+	t.Run("runtime flag passes validated runtime and rejects invalid", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		var gotOpts session.DownOptions
+		code := runDownCmdWithRunner([]string{"--session", "BS-alpha", "--runtime", "tmux", "--dry-run"}, &stdout, &stderr, func(opts session.DownOptions) (session.DownResult, error) {
+			gotOpts = opts
+			return session.DownResult{Mode: "session", Session: "BS-alpha", DryRun: true}, nil
+		})
+		if code != 0 {
+			t.Fatalf("code = %d, want 0 (stderr=%q)", code, stderr.String())
+		}
+		if gotOpts.Runtime != "tmux" {
+			t.Fatalf("got Runtime = %q, want %q", gotOpts.Runtime, "tmux")
+		}
+
+		stderr.Reset()
+		badCode := runDownCmdWithRunner([]string{"--session", "BS-alpha", "--runtime", "bogus"}, &stdout, &stderr, nil)
+		if badCode != 2 {
+			t.Fatalf("badCode = %d, want 2", badCode)
+		}
+		if !strings.Contains(stderr.String(), "invalid runtime") {
+			t.Fatalf("expected invalid runtime error, got %q", stderr.String())
+		}
+	})
 }
 
 func TestUsageIncludesDown(t *testing.T) {

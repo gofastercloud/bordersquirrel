@@ -167,4 +167,40 @@ func TestParseUpFlags_Matrix(t *testing.T) {
 			t.Fatalf("CriticModel = %q, want cli-critic", criticExplicit.CriticModel)
 		}
 	})
+
+	t.Run("runtime flag and BSQ_RUNTIME resolve cleanly", func(t *testing.T) {
+		gotDefault, err := parseUpFlags(nil, emptyEnv)
+		if err != nil {
+			t.Fatalf("parseUpFlags default: %v", err)
+		}
+		if gotDefault.Runtime != "rex" {
+			t.Fatalf("default Runtime = %q, want %q", gotDefault.Runtime, "rex")
+		}
+
+		gotTmux, err := parseUpFlags([]string{"--runtime", "tmux"}, emptyEnv)
+		if err != nil {
+			t.Fatalf("parseUpFlags --runtime tmux: %v", err)
+		}
+		if gotTmux.Runtime != "tmux" {
+			t.Fatalf("Runtime = %q, want %q", gotTmux.Runtime, "tmux")
+		}
+
+		headlessEnv := func(k string) string {
+			if k == "BSQ_RUNTIME" {
+				return "headless"
+			}
+			return ""
+		}
+		gotEnv, err := parseUpFlags(nil, headlessEnv)
+		if err != nil {
+			t.Fatalf("parseUpFlags BSQ_RUNTIME=headless: %v", err)
+		}
+		if gotEnv.Runtime != "headless" {
+			t.Fatalf("Runtime = %q, want %q", gotEnv.Runtime, "headless")
+		}
+
+		if _, err := parseUpFlags([]string{"--runtime", "invalid"}, emptyEnv); err == nil {
+			t.Fatal("expected error for invalid --runtime")
+		}
+	})
 }
