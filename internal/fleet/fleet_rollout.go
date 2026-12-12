@@ -697,10 +697,11 @@ func resolveFleetRolloutDeps(opts FleetRolloutOptions) FleetRolloutDeps {
 			return defaultDownProject(host, project)
 		}
 	}
+	callerUpProject := deps.UpProject
 	if deps.UpProjectWithMode == nil {
 		deps.UpProjectWithMode = func(host, project, workspace string, repos []string, pmMode bool) error {
-			if deps.UpProject != nil {
-				return deps.UpProject(host, project, workspace, repos)
+			if callerUpProject != nil {
+				return callerUpProject(host, project, workspace, repos)
 			}
 			if host == "local" || host == "" {
 				if deps.LocalUpProjectWithMode != nil {
@@ -715,8 +716,9 @@ func resolveFleetRolloutDeps(opts FleetRolloutOptions) FleetRolloutDeps {
 		}
 	}
 	if deps.UpProject == nil {
+		upProjectWithMode := deps.UpProjectWithMode
 		deps.UpProject = func(host, project, workspace string, repos []string) error {
-			return deps.UpProjectWithMode(host, project, workspace, repos, true)
+			return upProjectWithMode(host, project, workspace, repos, true)
 		}
 	}
 	if deps.HasProjectEnv == nil {

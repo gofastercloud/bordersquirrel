@@ -4,6 +4,34 @@
   "tier": 1,
   "description": "Autonomous UI/UX visual inspection, responsive layout verification, WCAG 2.2 colour contrast and focus checks, and headless Playwright browser diagnostics.",
   "artifact_mode": "code",
+  "routing": {
+    "when_to_use": "Per-PR automated UI/UX gate, WCAG 2.2 contrast/focus checks, and Playwright layout verification",
+    "when_not_to_use": "Exploratory multi-journey visual QA (use visual-qa) or building websites/design systems (use web-designer)",
+    "file_globs": [
+      "**/*.html",
+      "**/*.htm",
+      "**/*.css",
+      "**/*.scss",
+      "**/*.jsx",
+      "**/*.tsx",
+      "**/*.astro",
+      "**/*.vue",
+      "**/*.svelte",
+      "site/**",
+      "internal/web/**",
+      "templates/**"
+    ],
+    "signals": [
+      "ui gate",
+      "visual review",
+      "wcag",
+      "accessibility",
+      "responsive",
+      "layout",
+      "contrast",
+      "playwright"
+    ]
+  },
   "models": {
     "cto": "gemini-4-neon-high",
     "worker": "gemini-4-neon-medium",

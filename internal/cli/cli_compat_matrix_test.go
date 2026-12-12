@@ -101,6 +101,7 @@ func TestCompatMatrix_KeptVisibleAndNewSubcommands(t *testing.T) {
 		{[]string{"report", "--help"}, 0, ""},
 		{[]string{"acorn", "--help"}, 0, ""},
 		{[]string{"install", "--help"}, 0, ""},
+		{[]string{"init", "--help"}, 0, ""},
 		{[]string{"upgrade", "--help"}, 0, ""},
 		{[]string{"doctor", "--help"}, 0, ""},
 		{[]string{"version"}, 0, "bsq v1.4.0-test"},

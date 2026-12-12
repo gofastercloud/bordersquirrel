@@ -4,6 +4,27 @@
   "tier": 3,
   "description": "Technical publishing & whitepaper factory with locked style bible/glossary, sharded chapters, Vale/Typst/Quarto verification, and blind Continuity & Copy Critic",
   "artifact_mode": "document",
+  "routing": {
+    "when_to_use": "Long-form technical books, whitepapers, and Typst/Quarto publications with style bibles",
+    "when_not_to_use": "In-repo READMEs/tutorials (use technical-writer) or executive slide decks (use studio)",
+    "file_globs": [
+      "chapters/**/*.md",
+      "chapters/**/*.qmd",
+      "**/*.typ",
+      "**/*.qmd",
+      "bible/**"
+    ],
+    "signals": [
+      "whitepaper",
+      "book",
+      "chapters",
+      "typst",
+      "quarto",
+      "publishing",
+      "style bible",
+      "manuscript"
+    ]
+  },
   "models": {
     "cto": "gemini-4-neon-high",
     "worker": "gemini-4-neon-medium",

@@ -142,6 +142,7 @@ func topLevelCommands() map[string]cliEntry {
 		"report":  {run: func(ctx cliContext, args []string) int { return runReportCmd(args, ctx.stdout, ctx.stderr) }},
 		"acorn":   {run: func(ctx cliContext, args []string) int { return runAcornCmd(args, ctx.stdout, ctx.stderr) }},
 		"install": {run: func(ctx cliContext, args []string) int { return runInstallCmd(args, ctx.stderr) }},
+		"init":    {run: func(ctx cliContext, args []string) int { return runInitCmd(args, ctx.stdin, ctx.stdout, ctx.stderr) }},
 		"upgrade": {run: func(ctx cliContext, args []string) int { return runUpgradeCmd(args, ctx.version, ctx.stderr) }},
 		"doctor":  {run: func(ctx cliContext, args []string) int { return runDoctorCmd(args, ctx.stdout, ctx.stderr, nil) }},
 		"version": {run: func(ctx cliContext, args []string) int {
@@ -250,7 +251,7 @@ func runUpCmd(args []string, version string, stderr io.Writer) int {
 		Session: parsed.Session, Project: project, Role: bsq.LookupEnv(nil, "BSQ_ROLE"),
 		PM: parsed.PM, Standalone: parsed.Standalone, Force: parsed.Force, Refresh: parsed.Refresh,
 		Member: parsed.Member, BinaryVersion: version, Workdir: parsed.Workdir, Repos: parsed.Repos,
-		Backend: parsed.Backend, MergePolicy: parsed.MergePolicy, MaxParallelBuilders: parsed.MaxParallelBuilders,
+		Backend: parsed.Backend, Runtime: parsed.Runtime, MergePolicy: parsed.MergePolicy, MaxParallelBuilders: parsed.MaxParallelBuilders,
 		YOLO: parsed.YOLO, CosModel: parsed.CosModel, CtoModel: parsed.CtoModel,
 		WorkerModel: parsed.WorkerModel, CriticModel: parsed.CriticModel, TestCmd: parsed.TestCmd,
 		BlinktAddr: parsed.BlinktAddr, OrgPackDir: parsed.OrgPackDir, Acorn: parsed.Acorn,
@@ -595,6 +596,7 @@ func runResetCmd(args []string, stderr io.Writer) int {
 	fs := newFlagSet("reset", stderr)
 	sessionFlag := fs.String("session", bsq.ResolveSessionEnv(os.Getenv), "target Rex session name (defaults to BSQ_SESSION)")
 	windowFlag := fs.String("window", "", "target Rex window ID or label for multi-window project sessions")
+	runtimeFlag := fs.String("runtime", bsq.LookupEnv(nil, bsq.EnvRuntime), "session runtime: rex, tmux, or headless")
 	if code, ok := parseFlags(fs, args); !ok {
 		return code
 	}
@@ -603,11 +605,16 @@ func runResetCmd(args []string, stderr io.Writer) int {
 		block = fs.Arg(0)
 	}
 	if fs.NArg() > 1 {
-		fmt.Fprintln(stderr, "bsq reset: usage: bsq reset [--session <S>] [--window <W>] [orchestrator|agents|fleet|prs|issues|tests]")
+		fmt.Fprintln(stderr, "bsq reset: usage: bsq reset [--session <S>] [--window <W>] [--runtime <rex|tmux|headless>] [orchestrator|agents|fleet|prs|issues|tests]")
+		return 2
+	}
+	rt, err := bsq.ResolveRuntime(*runtimeFlag)
+	if err != nil {
+		fmt.Fprintf(stderr, "bsq reset: %v\n", err)
 		return 2
 	}
 	if err := session.RunReset(session.ResetOptions{
-		Session: strings.TrimSpace(*sessionFlag), Window: strings.TrimSpace(*windowFlag), Block: block,
+		Session: strings.TrimSpace(*sessionFlag), Window: strings.TrimSpace(*windowFlag), Block: block, Runtime: rt,
 	}); err != nil {
 		return errExit(stderr, "bsq reset", err)
 	}
@@ -1636,6 +1643,7 @@ type parsedUpFlags struct {
 	Refresh             bool
 	Member              string
 	Backend             bsq.Backend
+	Runtime             bsq.Runtime
 	MaxParallelBuilders int
 	MergePolicy         bsq.MergePolicy
 	CosModel            string
@@ -1664,6 +1672,7 @@ func parseUpFlags(args []string, getenv func(string) string) (parsedUpFlags, err
 	refreshFlag := fs.Bool("refresh", false, "safely bounce non-agent TUI panes (fleet/prs/issues/agents/tests) without disrupting active orchestrator panes")
 	memberFlag := fs.String("member", "", "summon a codified team roster member (including on_demand specialists) into BS-PM-<project>")
 	backendFlag := fs.String("backend", bsq.LookupEnv(getenv, "BSQ_BACKEND"), "agent backend: agy or claude (auto-detected if unset)")
+	runtimeFlag := fs.String("runtime", bsq.LookupEnv(getenv, bsq.EnvRuntime), "session runtime: rex, tmux, or headless")
 	maxParallelBuildersFlag := fs.Int("max-parallel-builders", 0, "maximum parallel builder workers (defaults to BSQ_MAX_PARALLEL_BUILDERS or 2)")
 	mergePolicyFlag := fs.String("merge-policy", bsq.LookupEnv(getenv, "BSQ_MERGE_POLICY"), "CTO PR merge policy: auto, ci-green, or human-approval")
 	cosModel := fs.String("cos-model", "", "model for interactive Chief of Staff pane")
@@ -1724,6 +1733,10 @@ func parseUpFlags(args []string, getenv func(string) string) (parsedUpFlags, err
 			return parsedUpFlags{}, err
 		}
 	}
+	rt, err := bsq.ResolveRuntimeConfig(*runtimeFlag, workdir, getenv)
+	if err != nil {
+		return parsedUpFlags{}, err
+	}
 	mergePolicy, err := bsq.ResolveMergePolicy(*mergePolicyFlag)
 	if err != nil {
 		return parsedUpFlags{}, err
@@ -1731,7 +1744,7 @@ func parseUpFlags(args []string, getenv func(string) string) (parsedUpFlags, err
 
 	return parsedUpFlags{
 		Session: *session, Project: *projectFlag, PM: pm, Standalone: standalone,
-		Force: *forceFlag, Refresh: *refreshFlag, Member: member, Backend: backend,
+		Force: *forceFlag, Refresh: *refreshFlag, Member: member, Backend: backend, Runtime: rt,
 		MaxParallelBuilders: *maxParallelBuildersFlag, MergePolicy: mergePolicy,
 		CosModel: *cosModel, CtoModel: *ctoModel, WorkerModel: *workerModel, CriticModel: *criticModel,
 		TestCmd: *testCmd, BlinktAddr: *blinktAddr, OrgPackDir: strings.TrimSpace(*orgPackFlag),

@@ -4,6 +4,35 @@
   "tier": 1,
   "description": "End-to-end testing, exploratory QA, regression suites, and flake triage with deterministic Layer-1 test hygiene checks and a blind QA Critic.",
   "artifact_mode": "code",
+  "routing": {
+    "when_to_use": "Unit/E2E regression suites, test hygiene, and deterministic flake triage",
+    "when_not_to_use": "Black-box CLI/API contract QA (use cli-api-qa), exploratory visual QA (use visual-qa), or formal proofs (use proof)",
+    "file_globs": [
+      "**/*_test.go",
+      "**/*_test.py",
+      "**/test_*.py",
+      "**/*.test.js",
+      "**/*.test.ts",
+      "**/*.test.jsx",
+      "**/*.test.tsx",
+      "**/*.spec.js",
+      "**/*.spec.ts",
+      "**/*.spec.jsx",
+      "**/*.spec.tsx"
+    ],
+    "signals": [
+      "qa",
+      "e2e",
+      "regression",
+      "flake",
+      "flaky test",
+      "test suite",
+      "coverage",
+      "vitest",
+      "pytest",
+      "jest"
+    ]
+  },
   "models": {
     "critic": "gemini-4-neon-high"
   },

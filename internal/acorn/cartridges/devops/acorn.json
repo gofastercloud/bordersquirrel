@@ -4,6 +4,47 @@
   "tier": 1,
   "description": "Infrastructure-as-Code, CI/CD, container hardening, developer platform deployment, and SRE rollback guardrails with a blind SRE & Security Critic.",
   "artifact_mode": "code",
+  "routing": {
+    "when_to_use": "CI/CD workflows, Dockerfiles, Terraform/CDK/IaC, deploy configs, and SRE runbooks",
+    "when_not_to_use": "Application feature code, threat modelling (use security), or E2E test authoring (use qa-engineer)",
+    "file_globs": [
+      ".github/workflows/**",
+      ".githooks/**",
+      "**/Dockerfile*",
+      "**/docker-compose*.yml",
+      "**/docker-compose*.yaml",
+      "**/compose*.yml",
+      "**/compose*.yaml",
+      "infra/**",
+      "deploy/**",
+      "terraform/**",
+      "tofu/**",
+      "cdk/**",
+      "**/*.tf",
+      "**/*.tofu",
+      "fly.toml",
+      "wrangler.*",
+      "vercel.json",
+      "railway.*",
+      "docs/runbooks/**"
+    ],
+    "signals": [
+      "ci",
+      "cd",
+      "ci/cd",
+      "docker",
+      "dockerfile",
+      "terraform",
+      "opentofu",
+      "cdk",
+      "deploy",
+      "infra",
+      "workflow",
+      "runbook",
+      "sre",
+      "rollback"
+    ]
+  },
   "models": {
     "critic": "gemini-4-neon-high"
   },

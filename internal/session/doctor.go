@@ -437,12 +437,25 @@ func extractCommandBinary(cmd string) string {
 
 func checkBinary(name string, lookPath func(string) (string, error)) CheckResult {
 	path, err := lookPath(name)
-	return passOr(name, err == nil, CheckFail, path, "not found in PATH")
+	return passOr(name, err == nil, CheckFail, path, missingBinaryDetail(name))
+}
+
+func missingBinaryDetail(name string) string {
+	switch name {
+	case "rex":
+		return "not found in PATH — fix: install rex (https://github.com/gofastercloud/rex) or add it to PATH"
+	case "agy":
+		return "not found in PATH — fix: install Antigravity CLI (agy) or run 'bsq doctor --backend claude'"
+	case "claude":
+		return "not found in PATH — fix: npm install -g @anthropic-ai/claude-code"
+	default:
+		return "not found in PATH"
+	}
 }
 
 func checkGHAuth(lookPath func(string) (string, error), runCmd func(string, ...string) ([]byte, error), ghAppHealthy bool) CheckResult {
 	if _, err := lookPath("gh"); err != nil {
-		return CheckResult{Name: "gh auth", Status: CheckFail, Detail: "gh not found in PATH (required CLI wrapper for bsq gh)"}
+		return CheckResult{Name: "gh auth", Status: CheckFail, Detail: "gh not found in PATH — fix: install gh (e.g. 'brew install gh') then run 'bsq gh setup'"}
 	}
 	out, err := runCmd("gh", "auth", "status")
 	if err == nil {
@@ -690,6 +703,12 @@ func checkSandbox() CheckResult {
 		if len(caps.Warnings) > 0 {
 			detail = strings.Join(caps.Warnings, "; ")
 		}
+		if detail == "" {
+			detail = "OS sandbox unavailable"
+		}
+		if !strings.Contains(detail, "fix:") {
+			detail += " — fix: enable OS sandbox (macOS: sandbox-exec; Linux: install bubblewrap/bwrap)"
+		}
 		return CheckResult{Name: "sandbox", Status: CheckWarn, Detail: detail}
 	}
 	return CheckResult{Name: "sandbox", Status: CheckPass, Detail: caps.Detail}
@@ -698,20 +717,20 @@ func checkSandbox() CheckResult {
 func checkGitHooks(workdir string, runCmd func(string, ...string) ([]byte, error)) CheckResult {
 	out, err := runCmd("git", "-C", workdir, "rev-parse", "--git-path", "hooks/prepare-commit-msg")
 	if err != nil {
-		return CheckResult{Name: "git-hooks", Status: CheckWarn, Detail: "not a git repository (skipping prepare-commit-msg check)"}
+		return CheckResult{Name: "git-hooks", Status: CheckWarn, Detail: "not a git repository (skipping prepare-commit-msg check) — fix: run 'git init -b main' then 'bsq init'"}
 	}
 	hookPath := strings.TrimSpace(string(out))
 	if hookPath == "" {
-		return CheckResult{Name: "git-hooks", Status: CheckWarn, Detail: "prepare-commit-msg hook path empty"}
+		return CheckResult{Name: "git-hooks", Status: CheckWarn, Detail: "prepare-commit-msg hook path empty — fix: run 'bsq init' or 'bsq install'"}
 	}
 	if !filepath.IsAbs(hookPath) {
 		hookPath = filepath.Join(workdir, hookPath)
 	}
 	info, err := os.Stat(hookPath)
 	if err != nil {
-		return CheckResult{Name: "git-hooks", Status: CheckWarn, Detail: "missing " + hookPath}
+		return CheckResult{Name: "git-hooks", Status: CheckWarn, Detail: "missing " + hookPath + " — fix: run 'bsq init' or 'bsq install'"}
 	}
-	return passOr("git-hooks", !info.IsDir() && info.Mode().Perm()&0o111 != 0, CheckWarn, hookPath, hookPath+" is not executable")
+	return passOr("git-hooks", !info.IsDir() && info.Mode().Perm()&0o111 != 0, CheckWarn, hookPath, hookPath+" is not executable — fix: chmod +x "+hookPath)
 }
 
 func checkPortLeases(stateDir string, getenv func(string) string) CheckResult {

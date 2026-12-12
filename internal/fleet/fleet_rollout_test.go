@@ -709,3 +709,153 @@ func TestRunFleetRollout_AutoResumePromptTimeoutIsNonFatalWarning(t *testing.T) 
 		t.Fatalf("expected auto-resume warning, got %v", res.Warnings)
 	}
 }
+
+func TestResolveFleetRolloutDeps_NoMutualRecursion(t *testing.T) {
+	t.Parallel()
+
+	t.Run("zero deps returns unconfigured error without stack overflow", func(t *testing.T) {
+		deps := resolveFleetRolloutDeps(FleetRolloutOptions{})
+		if deps.UpProjectWithMode == nil || deps.UpProject == nil {
+			t.Fatal("expected resolved UpProjectWithMode and UpProject")
+		}
+		if err := deps.UpProjectWithMode("local", "alpha", "/tmp/alpha", []string{"org/alpha"}, true); err == nil || !strings.Contains(err.Error(), "local up handler is not configured") {
+			t.Fatalf("unexpected UpProjectWithMode error: %v", err)
+		}
+		if err := deps.UpProject("local", "alpha", "/tmp/alpha", []string{"org/alpha"}); err == nil || !strings.Contains(err.Error(), "local up handler is not configured") {
+			t.Fatalf("unexpected UpProject error: %v", err)
+		}
+	})
+
+	t.Run("local up handlers without UpProject or UpProjectWithMode", func(t *testing.T) {
+		var modeCalls []string
+		var legacyCalls int
+		deps := resolveFleetRolloutDeps(FleetRolloutOptions{
+			Deps: &FleetRolloutDeps{
+				LocalUpProjectWithMode: func(project, workspace string, repos []string, pmMode bool) error {
+					modeCalls = append(modeCalls, fmt.Sprintf("%s:%v:%s", project, pmMode, workspace))
+					return nil
+				},
+				LocalUpProject: func(project, workspace string, repos []string) error {
+					legacyCalls++
+					return nil
+				},
+			},
+		})
+		if err := deps.UpProjectWithMode("local", "alpha", "/tmp/alpha", []string{"org/alpha"}, true); err != nil {
+			t.Fatalf("UpProjectWithMode(pm) error = %v", err)
+		}
+		if err := deps.UpProjectWithMode("", "beta", "/tmp/beta", nil, false); err != nil {
+			t.Fatalf("UpProjectWithMode(standalone) error = %v", err)
+		}
+		if err := deps.UpProject("local", "alpha", "/tmp/alpha", []string{"org/alpha"}); err != nil {
+			t.Fatalf("UpProject error = %v", err)
+		}
+		if legacyCalls != 0 {
+			t.Fatalf("expected LocalUpProject not to be called when LocalUpProjectWithMode is set, got %d", legacyCalls)
+		}
+		want := []string{"alpha:true:/tmp/alpha", "beta:false:/tmp/beta", "alpha:true:/tmp/alpha"}
+		if strings.Join(modeCalls, ",") != strings.Join(want, ",") {
+			t.Fatalf("calls = %v, want %v", modeCalls, want)
+		}
+	})
+
+	t.Run("legacy LocalUpProject fallback", func(t *testing.T) {
+		var called string
+		deps := resolveFleetRolloutDeps(FleetRolloutOptions{
+			Deps: &FleetRolloutDeps{
+				LocalUpProject: func(project, workspace string, repos []string) error {
+					called = project + ":" + workspace
+					return nil
+				},
+			},
+		})
+		if err := deps.UpProjectWithMode("local", "alpha", "/tmp/alpha", nil, false); err != nil {
+			t.Fatalf("UpProjectWithMode error = %v", err)
+		}
+		if called != "alpha:/tmp/alpha" {
+			t.Fatalf("called = %q, want %q", called, "alpha:/tmp/alpha")
+		}
+	})
+
+	t.Run("caller UpProject only delegates cleanly", func(t *testing.T) {
+		var called string
+		deps := resolveFleetRolloutDeps(FleetRolloutOptions{
+			Deps: &FleetRolloutDeps{
+				UpProject: func(host, project, workspace string, repos []string) error {
+					called = host + "/" + project
+					return nil
+				},
+			},
+		})
+		if err := deps.UpProjectWithMode("local", "alpha", "/tmp/alpha", nil, false); err != nil {
+			t.Fatalf("UpProjectWithMode error = %v", err)
+		}
+		if called != "local/alpha" {
+			t.Fatalf("called = %q, want %q", called, "local/alpha")
+		}
+	})
+
+	t.Run("caller UpProjectWithMode only delegates cleanly", func(t *testing.T) {
+		var gotPM bool
+		deps := resolveFleetRolloutDeps(FleetRolloutOptions{
+			Deps: &FleetRolloutDeps{
+				UpProjectWithMode: func(host, project, workspace string, repos []string, pmMode bool) error {
+					gotPM = pmMode
+					return nil
+				},
+			},
+		})
+		if err := deps.UpProject("local", "alpha", "/tmp/alpha", nil); err != nil {
+			t.Fatalf("UpProject error = %v", err)
+		}
+		if !gotPM {
+			t.Fatal("expected UpProject to default pmMode=true")
+		}
+	})
+}
+
+func TestRunFleetRollout_DefaultUpProjectWithModeViaLocalHandlers(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	upModes := make(map[string]bool)
+	deps := &FleetRolloutDeps{
+		DiscoverFleet: func(FleetOptions) FleetReport {
+			return FleetReport{
+				Sessions: []FleetSession{
+					{Host: "local", Session: "BS-PM-alpha", Project: "alpha", Role: "pm", Workspace: "/tmp/alpha"},
+					{Host: "local", Session: "BS-Beta", Project: "beta", Role: "orchestrator", Workspace: "/tmp/beta"},
+				},
+			}
+		},
+		HasProjectEnv:     func(string, string) bool { return false },
+		PostBoard:         func(string, string, string, string) error { return nil },
+		PollActiveWorkers: func(string, string) (int, error) { return 0, nil },
+		UpgradeLocal:      func(string) error { return nil },
+		LocalDownProject:  func(string) error { return nil },
+		LocalUpProjectWithMode: func(project, workspace string, repos []string, pmMode bool) error {
+			upModes[project] = pmMode
+			return nil
+		},
+		ListDispatchedIssues: func(string, string, string, []string) ([]string, string, error) { return nil, "", nil },
+		ReadUnreadBoard:      func(string, string, string) ([]bsq.FleetBoardMessage, error) { return nil, nil },
+		RunDoctorLocal:       func() []bsq.CheckResult { return []bsq.CheckResult{{Name: "rex", Status: bsq.CheckPass}} },
+		LocalVersion:         func() (string, error) { return "v1.4.0", nil },
+		Now:                  func() time.Time { return now },
+		Sleep:                func(context.Context, time.Duration) error { return nil },
+	}
+
+	res, err := RunFleetRollout(context.Background(), FleetRolloutOptions{
+		Target: "v1.4.0",
+		Deps:   deps,
+	})
+	if err != nil {
+		t.Fatalf("RunFleetRollout error = %v", err)
+	}
+	if !upModes["alpha"] || upModes["beta"] {
+		t.Fatalf("unexpected upModes: %+v", upModes)
+	}
+	if len(res.Projects) != 2 || res.Projects[0].State != RolloutStateDone || res.Projects[1].State != RolloutStateDone {
+		t.Fatalf("unexpected project states: %+v", res.Projects)
+	}
+}

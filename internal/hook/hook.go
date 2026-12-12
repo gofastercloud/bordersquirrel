@@ -1189,6 +1189,10 @@ func runSessionStartHookWithDeps(p hookPayload, out io.Writer, env func(string) 
 			acornOverlay = session.FormatAcornPersonaOverlay(ac, effectiveRole)
 		}
 	}
+	var decisionTable string
+	if (!isWorker && (role == "pm" || role == "orchestrator")) || (effectiveRole == "cto" && (isWorker || bsq.LookupEnv(env, "BSQ_SESSION") != "")) {
+		decisionTable = buildSessionStartDecisionTable(workdir, env)
+	}
 	lspHint := ""
 	if bsq.LookupEnv(env, "BSQ_SESSION") != "" && effectiveRole != "" {
 		lspHint = bsq.FormatLSPAvailabilityHint("")
@@ -1201,7 +1205,7 @@ func runSessionStartHookWithDeps(p hookPayload, out io.Writer, env func(string) 
 		if repomapPrefix != "" {
 			lspHint = ""
 		}
-		writeSessionStartInject(out, formatSessionStartMessage([]string{repomapPrefix, acornOverlay, lspHint}, []string{portAd, resetBriefing}, acornOverlay != ""))
+		writeSessionStartInject(out, formatSessionStartMessage([]string{repomapPrefix, acornOverlay, decisionTable, lspHint}, []string{portAd, resetBriefing}, acornOverlay != "" || decisionTable != ""))
 		return
 	}
 	sessionName := bsq.FirstNonEmpty(bsq.ResolveSessionEnv(env), "BorderSquirrel")
@@ -1221,7 +1225,7 @@ func runSessionStartHookWithDeps(p hookPayload, out io.Writer, env func(string) 
 			sessionName, project, stewardship,
 		)
 		_, unread := readUnreadFleetHookMessagesWithDeps(env, deps)
-		writeSessionStartInject(out, formatSessionStartMessage([]string{msg, acornOverlay}, []string{pmMixedVisibilityHookWarning(project, env, deps), unread, portAd, resetBriefing}, true))
+		writeSessionStartInject(out, formatSessionStartMessage([]string{msg, acornOverlay, decisionTable}, []string{pmMixedVisibilityHookWarning(project, env, deps), unread, portAd, resetBriefing}, true))
 		return
 	}
 	ctoModel := bsq.FirstNonEmpty(bsq.LookupEnv(env, "BSQ_CTO_MODEL"), "gemini-4-neon-high")
@@ -1265,10 +1269,28 @@ func runSessionStartHookWithDeps(p hookPayload, out io.Writer, env func(string) 
 	msgs, unread := readUnreadFleetHookMessagesWithDeps(env, deps)
 	ctoNotice, cosNotice := checkContextNoticesWithDeps(p, env, deps, latestIncomingDispatchSeq(msgs, bsq.ResolveSessionEnv(env)))
 	writeSessionStartInject(out, formatSessionStartMessage(
-		[]string{buildSessionStartRepomapPrefix(workdir, env), msg, acornOverlay},
+		[]string{buildSessionStartRepomapPrefix(workdir, env), msg, acornOverlay, decisionTable},
 		[]string{portAd, unread, ctoNotice, cosNotice, resetBriefing},
 		true,
 	))
+}
+
+func buildSessionStartDecisionTable(workdir string, env func(string) string) string {
+	opts := acorn.LoadOptions{
+		OrgPackDir: bsq.ResolveOrgPackDir("", workdir, env),
+		Getenv:     env,
+	}
+	summaries, err := acorn.List(opts)
+	if err != nil {
+		return ""
+	}
+	filtered := make([]acorn.Summary, 0, len(summaries))
+	for _, s := range summaries {
+		if s.Tier == acorn.TierCore || s.Tier == acorn.TierBusiness || s.Tier == acorn.TierCustom || s.Source == acorn.SourceOrg || s.Source == acorn.SourceUser {
+			filtered = append(filtered, s)
+		}
+	}
+	return acorn.RenderSummaryDecisionTable(filtered)
 }
 
 func runEnvSyncHookWithDeps(p hookPayload, out io.Writer, env func(string) string, deps hookDeps) {

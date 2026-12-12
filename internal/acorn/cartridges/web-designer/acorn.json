@@ -8,6 +8,30 @@
   ],
   "description": "Consolidated web design, design systems, static site & blog publishing factory with WCAG 2.2 accessibility, Lighthouse 100 targets, frontmatter/link checks, and monotonic publishing standards",
   "artifact_mode": "code",
+  "routing": {
+    "when_to_use": "Building static websites, blogs, design systems, and semantic HTML/CSS/content pages",
+    "when_not_to_use": "Per-PR visual regression gating (use visual-reviewer) or exploratory UI QA (use visual-qa)",
+    "file_globs": [
+      "design-system/**",
+      "styles/**",
+      "content/**/*.md",
+      "content/**/*.mdx",
+      "posts/**/*.md",
+      "posts/**/*.mdx",
+      "site/**/*.html",
+      "site/**/*.css"
+    ],
+    "signals": [
+      "website",
+      "landing page",
+      "design system",
+      "static site",
+      "blog",
+      "lighthouse",
+      "frontmatter",
+      "css tokens"
+    ]
+  },
   "grant_defaults": {
     "read_only_repo": false,
     "locked_globs": [
