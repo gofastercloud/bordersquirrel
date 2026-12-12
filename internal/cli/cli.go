@@ -142,6 +142,7 @@ func topLevelCommands() map[string]cliEntry {
 		"report":  {run: func(ctx cliContext, args []string) int { return runReportCmd(args, ctx.stdout, ctx.stderr) }},
 		"acorn":   {run: func(ctx cliContext, args []string) int { return runAcornCmd(args, ctx.stdout, ctx.stderr) }},
 		"install": {run: func(ctx cliContext, args []string) int { return runInstallCmd(args, ctx.stderr) }},
+		"init":    {run: func(ctx cliContext, args []string) int { return runInitCmd(args, ctx.stdin, ctx.stdout, ctx.stderr) }},
 		"upgrade": {run: func(ctx cliContext, args []string) int { return runUpgradeCmd(args, ctx.version, ctx.stderr) }},
 		"doctor":  {run: func(ctx cliContext, args []string) int { return runDoctorCmd(args, ctx.stdout, ctx.stderr, nil) }},
 		"version": {run: func(ctx cliContext, args []string) int {

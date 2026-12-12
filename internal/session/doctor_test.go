@@ -1361,3 +1361,36 @@ func TestCheckGHAuth_Messaging(t *testing.T) {
 		t.Fatalf("unexpected detail when both missing: %+v", res)
 	}
 }
+
+func TestDoctorActionableFixHints(t *testing.T) {
+	t.Parallel()
+	missLook := func(string) (string, error) { return "", errors.New("not found") }
+
+	if res := checkBinary("rex", missLook); res.Status != CheckFail || !strings.Contains(res.Detail, "fix:") {
+		t.Errorf("rex missing should include fix hint, got: %+v", res)
+	}
+	if res := checkBinary("agy", missLook); res.Status != CheckFail || !strings.Contains(res.Detail, "bsq doctor --backend claude") {
+		t.Errorf("agy missing should include backend fix hint, got: %+v", res)
+	}
+	if res := checkBinary("claude", missLook); res.Status != CheckFail || !strings.Contains(res.Detail, "npm install -g @anthropic-ai/claude-code") {
+		t.Errorf("claude missing should include npm fix hint, got: %+v", res)
+	}
+	if res := checkGHAuth(missLook, nil, false); res.Status != CheckFail || !strings.Contains(res.Detail, "bsq gh setup") {
+		t.Errorf("gh missing should include bsq gh setup fix hint, got: %+v", res)
+	}
+
+	dir := t.TempDir()
+	res := checkGitHooks(dir, func(string, ...string) ([]byte, error) {
+		return nil, errors.New("not a git repo")
+	})
+	if res.Status != CheckWarn || !strings.Contains(res.Detail, "bsq init") {
+		t.Errorf("git-hooks non-repo should include bsq init hint, got: %+v", res)
+	}
+
+	resMissing := checkGitHooks(dir, func(string, ...string) ([]byte, error) {
+		return []byte(".git/hooks/prepare-commit-msg"), nil
+	})
+	if resMissing.Status != CheckWarn || !strings.Contains(resMissing.Detail, "bsq init") {
+		t.Errorf("git-hooks missing should include bsq init hint, got: %+v", resMissing)
+	}
+}
