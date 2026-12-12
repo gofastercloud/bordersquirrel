@@ -2,7 +2,11 @@
 // for in-process PreToolUse policy evaluation and shell command lexing.
 package policy
 
-import "github.com/gofastercloud/bordersquirrel/internal/policy"
+import (
+	"context"
+
+	"github.com/gofastercloud/bordersquirrel/internal/policy"
+)
 
 // ActionKind classifies a normalised tool invocation.
 type ActionKind = policy.ActionKind
@@ -29,6 +33,34 @@ type ShellProgram = policy.ShellProgram
 
 // ShellCommand represents a single simple command in a parsed shell program.
 type ShellCommand = policy.ShellCommand
+
+// PDPDecision represents the normalised verdict returned by an external PDP.
+type PDPDecision = policy.PDPDecision
+
+const (
+	PDPDecisionAllow        = policy.PDPDecisionAllow
+	PDPDecisionDeny         = policy.PDPDecisionDeny
+	PDPDecisionAuthRequired = policy.PDPDecisionAuthRequired
+)
+
+// PDPConfig configures optional external PDP evaluation.
+type PDPConfig = policy.PDPConfig
+
+// PDPRequest is the canonical JSON payload sent to an external PDP.
+type PDPRequest = policy.PDPRequest
+
+// PDPResponse is the parsed, fail-closed outcome from an external PDP.
+type PDPResponse = policy.PDPResponse
+
+// LoadPDPConfigFromEnv reads BSQ_POLICY_ENDPOINT and BSQ_POLICY_TIMEOUT_MS.
+func LoadPDPConfigFromEnv(getenv func(string) string) PDPConfig {
+	return policy.LoadPDPConfigFromEnv(getenv)
+}
+
+// EvaluateExternalPDP queries an external OPA REST API or Cedar/AVP verdict endpoint.
+func EvaluateExternalPDP(ctx context.Context, cfg PDPConfig, req PDPRequest) (PDPResponse, error) {
+	return policy.EvaluateExternalPDP(ctx, cfg, req)
+}
 
 // Evaluate enforces role, path, credential, tool/MCP/binary allowlist,
 // and loopback-only rules strictly in-process.
