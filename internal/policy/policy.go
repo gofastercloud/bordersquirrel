@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -72,12 +73,15 @@ type PolicyRequest struct {
 	TargetRepoPrivate      bool
 	PrivateRepos           []string
 	PersonalHostnames      []string
+	Project                string
+	PDPConfig              *PDPConfig
 }
 
 // PolicyDecision is the deterministic outcome of EvaluatePolicy.
 type PolicyDecision struct {
-	Allowed bool
-	Reason  string
+	Allowed         bool
+	Reason          string
+	RequireApproval bool
 }
 
 // AllowDecision returns an allowed PolicyDecision.
@@ -138,7 +142,45 @@ func firstStringArg(args map[string]any, keys ...string) string {
 
 // EvaluatePolicy enforces RFC-001 Section 3.2 and 3.6 role, path, credential,
 // and loopback-only rules strictly in-process with zero child processes.
+// When BSQ_POLICY_ENDPOINT (or req.PDPConfig.Endpoint) is configured and the
+// built-in evaluator allows the action, it queries the external PDP monotonically:
+// the external PDP can only tighten (deny or require step-up approval), never
+// override a built-in deny.
 func EvaluatePolicy(req PolicyRequest) PolicyDecision {
+	dec := evaluateBuiltInPolicy(req)
+	if !dec.Allowed {
+		return dec
+	}
+	cfg := LoadPDPConfigFromEnv(nil)
+	if req.PDPConfig != nil {
+		cfg = *req.PDPConfig
+	}
+	if strings.TrimSpace(cfg.Endpoint) == "" {
+		return dec
+	}
+	act := NormaliseToolCall(req.ToolName, req.Args)
+	verdict, err := EvaluateExternalPDP(context.Background(), cfg, buildPDPRequest(req, act))
+	if err != nil || verdict.Decision == PDPDecisionDeny {
+		reason := verdict.Reason
+		if reason == "" && err != nil {
+			reason = err.Error()
+		}
+		return denyDecision(bsq.FirstNonEmpty(reason, "external PDP denied request"))
+	}
+	if verdict.Decision == PDPDecisionAuthRequired {
+		return PolicyDecision{
+			Allowed:         false,
+			RequireApproval: true,
+			Reason:          bsq.FirstNonEmpty(verdict.Reason, "external PDP requires step-up approval (AUTH_REQUIRED)"),
+		}
+	}
+	if verdict.Decision != PDPDecisionAllow {
+		return denyDecision("external PDP returned unrecognised decision")
+	}
+	return dec
+}
+
+func evaluateBuiltInPolicy(req PolicyRequest) PolicyDecision {
 	if req.FailClosed {
 		return denyDecision(bsq.FirstNonEmpty(req.DenyReason, "worktree grant verification failed (fail closed)"))
 	}
