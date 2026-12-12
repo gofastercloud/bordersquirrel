@@ -131,26 +131,33 @@ type ServerDependencies struct {
 	StaticHandler http.Handler
 }
 
+type kanbanCacheKey struct {
+	project       string
+	sessionFilter string
+}
+
 // Server exposes the hardened HTTP API, SSE hub, and extension hooks.
 type Server struct {
-	cfg        Config
-	fleet      FleetProvider
-	agents     AgentScanner
-	stats      StatsProvider
-	summary    SummaryProvider
-	governance GovernanceProvider
-	kanban     KanbanProvider
-	approvals  *ApprovalEngine
-	docs       DocBackend
-	chat       *ChatBridge
-	sse        *SSEHub
-	mu         sync.RWMutex
-	rexEvents  <-chan fleet.RexEvent
-	errorLog   io.Writer
-	identity   IdentityResolver
-	auth       Authenticator
-	webauthn   *WebAuthnGate
-	handler    http.Handler
+	cfg         Config
+	fleet       FleetProvider
+	agents      AgentScanner
+	stats       StatsProvider
+	summary     SummaryProvider
+	governance  GovernanceProvider
+	kanban      KanbanProvider
+	fleetCache  *snapshotCache[string, FleetAPIResponse]
+	kanbanCache *snapshotCache[kanbanCacheKey, KanbanResponse]
+	approvals   *ApprovalEngine
+	docs        DocBackend
+	chat        *ChatBridge
+	sse         *SSEHub
+	mu          sync.RWMutex
+	rexEvents   <-chan fleet.RexEvent
+	errorLog    io.Writer
+	identity    IdentityResolver
+	auth        Authenticator
+	webauthn    *WebAuthnGate
+	handler     http.Handler
 }
 
 // NewServer constructs a configured Server with all API routes wired behind
@@ -209,6 +216,22 @@ func NewServer(cfg Config, deps ServerDependencies) *Server {
 		governance: governance, kanban: kanban, approvals: approvals, docs: deps.Docs, chat: chat, sse: sse,
 		rexEvents: deps.RexEvents, errorLog: deps.ErrorLog, identity: identity, auth: auth, webauthn: deps.WebAuthn,
 	}
+	s.fleetCache = newSnapshotCache(snapshotCacheOptions[string, FleetAPIResponse]{
+		StaleTTL: cfg.PollInterval,
+		Fetch: func(ctx context.Context, project string) FleetAPIResponse {
+			report := s.fleet.Discover(ctx, project)
+			return buildFleetAPIResponse(ctx, report, s.agents)
+		},
+	})
+	s.kanbanCache = newSnapshotCache(snapshotCacheOptions[kanbanCacheKey, KanbanResponse]{
+		StaleTTL: cfg.PollInterval,
+		Fetch: func(ctx context.Context, key kanbanCacheKey) KanbanResponse {
+			if s.kanban == nil {
+				return emptyKanbanResponse(key.project, key.sessionFilter, false)
+			}
+			return s.kanban.BuildBoard(ctx, key.project, key.sessionFilter)
+		},
+	})
 	sse.SetOnConnectHook(func(send func(SSEEvent)) {
 		items, rev := s.approvals.Snapshot()
 		s.enrichApprovalsForClient(items)
@@ -332,11 +355,23 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		s.sse.Close()
+		s.Close()
 		_ = httpSrv.Shutdown(shutdownCtx)
 		return <-errCh
 	case err := <-errCh:
 		s.sse.Close()
+		s.Close()
 		return err
+	}
+}
+
+// Close cancels background snapshot refreshers and waits for them to exit cleanly.
+func (s *Server) Close() {
+	if s.fleetCache != nil {
+		s.fleetCache.Close()
+	}
+	if s.kanbanCache != nil {
+		s.kanbanCache.Close()
 	}
 }
 
@@ -353,8 +388,16 @@ func (s *Server) queryProject(r *http.Request) string {
 }
 
 func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
-	report := s.fleet.Discover(r.Context(), s.queryProject(r))
-	writeJSON(w, http.StatusOK, buildFleetAPIResponse(r.Context(), report, s.agents))
+	project := s.queryProject(r)
+	if s.fleetCache == nil {
+		report := s.fleet.Discover(r.Context(), project)
+		writeJSON(w, http.StatusOK, buildFleetAPIResponse(r.Context(), report, s.agents))
+		return
+	}
+	resp := s.fleetCache.Get(r.Context(), project, func() FleetAPIResponse {
+		return emptyFleetAPIResponse(project, true)
+	})
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func requireHostSessionSvc(w http.ResponseWriter, r *http.Request, unconfigured bool, msg string) (string, string, bool) {
@@ -416,11 +459,40 @@ func (s *Server) RunEventLoop(ctx context.Context) {
 		debounce = 0
 	}
 
+	refreshSig := make(chan struct{}, 1)
+	var refresherWg sync.WaitGroup
+	refresherWg.Add(1)
+	go func() {
+		defer refresherWg.Done()
+		refreshSnapshots := func() {
+			if s.fleetCache != nil {
+				s.fleetCache.RefreshSync(ctx, s.cfg.Project)
+			}
+			if s.kanbanCache != nil && ctx.Err() == nil {
+				s.kanbanCache.RefreshSync(ctx, kanbanCacheKey{project: s.cfg.Project})
+			}
+		}
+		refreshSnapshots()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-refreshSig:
+				refreshSnapshots()
+			}
+		}
+	}()
+	defer refresherWg.Wait()
+
 	pollOnce := func() {
 		if s.approvals != nil {
 			if err := s.approvals.Poll(ctx); err != nil && errLog != nil && ctx.Err() == nil {
 				fmt.Fprintf(errLog, "bsq web poll: %v\n", err)
 			}
+		}
+		select {
+		case refreshSig <- struct{}{}:
+		default:
 		}
 		if s.sse != nil {
 			s.sse.Broadcast(SSEEvent{Type: EventFleetTick, Data: map[string]any{"ts": time.Now().UTC()}})

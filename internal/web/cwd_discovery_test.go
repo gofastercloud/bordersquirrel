@@ -52,9 +52,10 @@ func TestWebEndpointsDiscoverReposFromFleetWhenCwdNotGit(t *testing.T) {
 	summaryStub := &stubSummaryProvider{report: sampleSummaryReport()}
 
 	srv := NewServer(Config{}, ServerDependencies{
-		Fleet:   fleetStub,
-		Stats:   statsStub,
-		Summary: summaryStub,
+		Fleet:        fleetStub,
+		AgentScanner: stubAgentScanner{},
+		Stats:        statsStub,
+		Summary:      summaryStub,
 	})
 
 	// 1. /api/v1/fleet
