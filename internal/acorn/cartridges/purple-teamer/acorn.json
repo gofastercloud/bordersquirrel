@@ -4,6 +4,26 @@
   "tier": 2,
   "description": "Sandboxed adversarial red/blue security and control verification specialist running loopback-only probes in disposable temp fixtures, requiring explicit human approval for scope expansion, and outputting permanent Go regression tests plus a signed verification report.",
   "artifact_mode": "proof",
+  "routing": {
+    "when_to_use": "Sandboxed adversarial red/blue security control verification, bypass probing, and permanent Go regression tests in temp fixtures",
+    "when_not_to_use": "Design-time threat modelling and DFDs (use security) or functional/contract QA (use qa-engineer or cli-api-qa)",
+    "file_globs": [
+      "**/*_purple_team_test.go",
+      "security/purple-team/**",
+      "internal/sandbox/**",
+      "internal/policy/**"
+    ],
+    "signals": [
+      "purple team",
+      "purple-teamer",
+      "adversarial",
+      "bypass",
+      "exfiltration",
+      "seatbelt",
+      "beltdown",
+      "prompt injection"
+    ]
+  },
   "models": {
     "cos": "gemini-4-neon-high",
     "cto": "gemini-4-neon-high",

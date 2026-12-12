@@ -4,6 +4,30 @@
   "tier": 2,
   "description": "Black-box CLI and HTTP/JSON/GraphQL/gRPC API contract, boundary, and resilience QA specialist covering flags, exit codes, JSON schemas, stdout/stderr separation, OpenAPI conformance, auth/tenant isolation, rate-limits, and idempotency.",
   "artifact_mode": "code",
+  "routing": {
+    "when_to_use": "Black-box CLI flag/exit-code/JSON schema verification and loopback HTTP/JSON/GraphQL/gRPC contract, auth, and resilience QA",
+    "when_not_to_use": "General unit/integration test hygiene (use qa-engineer) or browser/UI visual QA (use visual-qa or visual-reviewer)",
+    "file_globs": [
+      "qa-reports/**",
+      "openapi.*",
+      "**/*.openapi.yaml",
+      "**/*.openapi.json",
+      "**/*.proto",
+      "**/*.graphql",
+      "cmd/**",
+      "internal/cli/**"
+    ],
+    "signals": [
+      "cli qa",
+      "api qa",
+      "openapi",
+      "exit code",
+      "json schema",
+      "idempotency",
+      "rate limit",
+      "tenant isolation"
+    ]
+  },
   "models": {
     "cos": "gemini-4-neon-high",
     "cto": "gemini-4-neon-high",
