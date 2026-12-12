@@ -107,6 +107,7 @@ type KanbanResponse struct {
 	Sessions      []KanbanSession `json:"sessions"`
 	Columns       []KanbanColumn  `json:"columns"`
 	Warnings      []string        `json:"warnings,omitempty"`
+	Loading       bool            `json:"loading,omitempty"`
 }
 
 // KanbanRelease represents a GitHub release tag used for version parity and the Released column.
@@ -315,6 +316,9 @@ func (p *DefaultKanbanProvider) BuildBoard(ctx context.Context, project, session
 	}
 
 	for _, sess := range report.Sessions {
+		if ctx.Err() != nil {
+			break
+		}
 		primaryRepo := ""
 		if len(sess.Repos) > 0 {
 			primaryRepo = strings.TrimSpace(sess.Repos[0])
@@ -570,18 +574,27 @@ func (p *DefaultKanbanProvider) BuildBoard(ctx context.Context, project, session
 }
 
 func (s *Server) handleKanban(w http.ResponseWriter, r *http.Request) {
-	if s.kanban == nil {
-		writeJSON(w, http.StatusOK, KanbanResponse{
-			GeneratedAt: time.Now().UTC(),
-			Sessions:    []KanbanSession{},
-			Columns:     emptyKanbanColumns(),
-		})
-		return
-	}
 	project := s.queryProject(r)
 	sessionFilter := strings.TrimSpace(r.URL.Query().Get("session"))
-	resp := s.kanban.BuildBoard(r.Context(), project, sessionFilter)
+	if s.kanban == nil || s.kanbanCache == nil {
+		writeJSON(w, http.StatusOK, emptyKanbanResponse(project, sessionFilter, false))
+		return
+	}
+	resp := s.kanbanCache.Get(r.Context(), kanbanCacheKey{project: project, sessionFilter: sessionFilter}, func() KanbanResponse {
+		return emptyKanbanResponse(project, sessionFilter, true)
+	})
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func emptyKanbanResponse(project, sessionFilter string, loading bool) KanbanResponse {
+	return KanbanResponse{
+		GeneratedAt:   time.Now().UTC(),
+		Project:       project,
+		SessionFilter: sessionFilter,
+		Sessions:      []KanbanSession{},
+		Columns:       emptyKanbanColumns(),
+		Loading:       loading,
+	}
 }
 
 func emptyKanbanColumns() []KanbanColumn {

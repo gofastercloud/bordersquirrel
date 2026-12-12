@@ -121,6 +121,9 @@ func TestStaticHandlerServiceWorkerAllowedWithBasePath(t *testing.T) {
 	if !strings.Contains(idxRec.Body.String(), "<title>BorderSquirrel</title>") {
 		t.Errorf("GET /: expected <title>BorderSquirrel</title>")
 	}
+	if !strings.Contains(idxRec.Body.String(), `<span class="brand-name">bsq</span>`) {
+		t.Errorf("GET /: expected compact mobile header brand-name bsq")
+	}
 }
 
 func TestStaticHandlerIconsDecodeAndDeterministic(t *testing.T) {

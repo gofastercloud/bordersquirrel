@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 type stubAgentScanner struct {
@@ -74,19 +75,9 @@ func TestFleetAPI_NestedProjectSessionAgentHierarchy(t *testing.T) {
 		Fleet:        fleet,
 		AgentScanner: scanner,
 	})
+	defer srv.Close()
 
-	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/fleet", nil)
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/fleet: status = %d, want 200 (%s)", rec.Code, rec.Body.String())
-	}
-
-	var got FleetAPIResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("unmarshal fleet response: %v", err)
-	}
+	got := fetchFleetReady(t, srv)
 
 	if len(got.Sessions) != 3 {
 		t.Fatalf("top-level sessions len = %d, want 3 (backwards compatibility)", len(got.Sessions))
@@ -165,17 +156,9 @@ func TestFleetAPI_RoleBadgesAllKinds(t *testing.T) {
 		Fleet:        fleet,
 		AgentScanner: scanner,
 	})
-	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/fleet", nil)
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
-	}
+	defer srv.Close()
 
-	var got FleetAPIResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
+	got := fetchFleetReady(t, srv)
 	agents := got.Projects[0].Sessions[0].Agents
 	wantBadges := []string{"[CTO]", "[SME:devops]", "[CRITIC]", "[BLDR]"}
 	if len(agents) != len(wantBadges) {
@@ -185,5 +168,26 @@ func TestFleetAPI_RoleBadgesAllKinds(t *testing.T) {
 		if agents[i].RoleBadge == nil || agents[i].RoleBadge.ShortBadge != want {
 			t.Errorf("agents[%d].RoleBadge = %+v, want ShortBadge=%q", i, agents[i].RoleBadge, want)
 		}
+	}
+}
+
+func fetchFleetReady(t *testing.T, srv *Server) FleetAPIResponse {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/fleet", nil)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/fleet: status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+		}
+		var got FleetAPIResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal fleet response: %v", err)
+		}
+		if !got.Loading || time.Now().After(deadline) {
+			return got
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

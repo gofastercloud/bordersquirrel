@@ -177,6 +177,20 @@ type FleetProjectNode struct {
 type FleetAPIResponse struct {
 	fleet.FleetReport
 	Projects []FleetProjectNode `json:"projects"`
+	Loading  bool               `json:"loading,omitempty"`
+}
+
+func emptyFleetAPIResponse(project string, loading bool) FleetAPIResponse {
+	return FleetAPIResponse{
+		FleetReport: fleet.FleetReport{
+			Project:          project,
+			GeneratedAt:      time.Now().UTC(),
+			Sessions:         []fleet.FleetSession{},
+			UnreachableHosts: []fleet.UnreachableHost{},
+		},
+		Projects: []FleetProjectNode{},
+		Loading:  loading,
+	}
 }
 
 func buildFleetAPIResponse(ctx context.Context, report fleet.FleetReport, scanner AgentScanner) FleetAPIResponse {
@@ -190,6 +204,9 @@ func buildFleetAPIResponse(ctx context.Context, report fleet.FleetReport, scanne
 	var projectOrder []string
 
 	for _, sess := range report.Sessions {
+		if ctx.Err() != nil {
+			break
+		}
 		proj := firstNonEmpty(strings.TrimSpace(sess.Project), standaloneProject)
 		if _, exists := grouped[proj]; !exists {
 			projectOrder = append(projectOrder, proj)

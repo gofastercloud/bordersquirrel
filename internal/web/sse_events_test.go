@@ -88,8 +88,11 @@ func TestSSERexEventsInstantDelivery(t *testing.T) {
 		ReconcilePollInterval: 30 * time.Second,
 		EventDebounce:         5 * time.Millisecond,
 	}, ServerDependencies{
-		SSE:       sseHub,
-		RexEvents: eventsCh,
+		SSE:          sseHub,
+		RexEvents:    eventsCh,
+		Fleet:        stubFleetProvider{},
+		AgentScanner: stubAgentScanner{},
+		Kanban:       &DefaultKanbanProvider{Fleet: stubFleetProvider{}, Agents: stubAgentScanner{}},
 	})
 
 	ssePR, ssePW := io.Pipe()
@@ -217,8 +220,11 @@ func TestSSERexEventsFallbackAndReconnectRecovery(t *testing.T) {
 		ReconcilePollInterval: 30 * time.Second,
 		EventDebounce:         5 * time.Millisecond,
 	}, ServerDependencies{
-		SSE:       sseHub,
-		RexEvents: eventsCh,
+		SSE:          sseHub,
+		RexEvents:    eventsCh,
+		Fleet:        stubFleetProvider{},
+		AgentScanner: stubAgentScanner{},
+		Kanban:       &DefaultKanbanProvider{Fleet: stubFleetProvider{}, Agents: stubAgentScanner{}},
 	})
 
 	ssePR, ssePW := io.Pipe()
