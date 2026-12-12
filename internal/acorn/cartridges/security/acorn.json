@@ -7,6 +7,28 @@
   ],
   "description": "STRIDE, OWASP Agentic Top 10 2026 (ASI01-ASI10), and CSA MAESTRO threat modelling with Mermaid DFDs, SARIF 2.1.0 / NIST OSCAL v1.2.1 outputs, and blind Red-Team Critic.",
   "artifact_mode": "document",
+  "routing": {
+    "when_to_use": "STRIDE/OWASP/MAESTRO threat models, DFDs, SARIF/OSCAL reports, and security design records",
+    "when_not_to_use": "Live adversarial attack/defence simulation (use purple-teamer) or CI/CD infra config (use devops)",
+    "file_globs": [
+      "security/**",
+      "docs/decisions/sdr/**",
+      "**/*.sarif",
+      "**/*.sarif.json"
+    ],
+    "signals": [
+      "security",
+      "threat model",
+      "stride",
+      "owasp",
+      "maestro",
+      "sarif",
+      "oscal",
+      "sdr",
+      "vulnerability",
+      "trust boundary"
+    ]
+  },
   "models": {
     "cto": "gemini-4-neon-high",
     "worker": "gemini-4-neon-medium",

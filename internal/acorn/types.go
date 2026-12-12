@@ -229,6 +229,14 @@ type BackfillSpec struct {
 	Prompt      string   `json:"prompt,omitempty"`
 }
 
+// RoutingConfig configures declarative self-describing routing metadata for an Acorn.
+type RoutingConfig struct {
+	WhenToUse    string   `json:"when_to_use,omitempty"`
+	WhenNotToUse string   `json:"when_not_to_use,omitempty"`
+	FileGlobs    []string `json:"file_globs,omitempty"`
+	Signals      []string `json:"signals,omitempty"`
+}
+
 // Manifest represents the parsed acorn.json cartridge manifest.
 type Manifest struct {
 	Name          string         `json:"name"`
@@ -238,6 +246,7 @@ type Manifest struct {
 	Description   string         `json:"description,omitempty"`
 	ArtifactMode  ArtifactMode   `json:"artifact_mode,omitempty"`
 	Models        *ModelDefaults `json:"models,omitempty"`
+	Routing       *RoutingConfig `json:"routing,omitempty"`
 	GrantDefaults GrantDefaults  `json:"grant_defaults,omitempty"`
 	Verify        VerifyConfig   `json:"verify,omitempty"`
 	Runtime       RuntimeConfig  `json:"runtime,omitempty"`
@@ -271,6 +280,7 @@ type Summary struct {
 	Description  string
 	ArtifactMode ArtifactMode
 	Source       SourceKind
+	Routing      *RoutingConfig
 }
 
 // LoadOptions configures 3-tier cartridge discovery and loading.

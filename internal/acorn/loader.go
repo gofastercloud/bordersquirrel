@@ -244,6 +244,7 @@ func collectSummaries(entries []fs.DirEntry, allowSymlinks bool, loader func(str
 				Description:  a.Manifest.Description,
 				ArtifactMode: a.Manifest.ArtifactMode,
 				Source:       a.Source,
+				Routing:      a.Manifest.Routing,
 			}
 		}
 	}
@@ -600,7 +601,90 @@ func parseManifest(expectedName string, raw []byte) (Manifest, error) {
 	if m.Backfill != nil && strings.TrimSpace(m.Backfill.Prompt) == "" {
 		return Manifest{}, fmt.Errorf("acorn %q backfill.prompt must be non-empty when backfill is configured", expectedName)
 	}
+	if err := validateRoutingConfig(expectedName, m.Routing); err != nil {
+		return Manifest{}, err
+	}
 	return m, nil
+}
+
+const (
+	maxRoutingTextBytes   = 512
+	maxRoutingGlobBytes   = 256
+	maxRoutingSignalBytes = 128
+	maxRoutingGlobs       = 64
+	maxRoutingSignals     = 64
+)
+
+func hasControlChars(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+func validateRoutingConfig(expectedName string, r *RoutingConfig) error {
+	if r == nil {
+		return nil
+	}
+	for _, field := range []struct {
+		name string
+		val  string
+	}{
+		{name: "when_to_use", val: r.WhenToUse},
+		{name: "when_not_to_use", val: r.WhenNotToUse},
+	} {
+		if len(field.val) > maxRoutingTextBytes {
+			return fmt.Errorf("acorn %q routing.%s exceeds max length of %d bytes", expectedName, field.name, maxRoutingTextBytes)
+		}
+		if hasControlChars(field.val) {
+			return fmt.Errorf("acorn %q routing.%s must not contain control characters", expectedName, field.name)
+		}
+	}
+	if len(r.FileGlobs) > maxRoutingGlobs {
+		return fmt.Errorf("acorn %q routing.file_globs exceeds max count of %d", expectedName, maxRoutingGlobs)
+	}
+	for i, g := range r.FileGlobs {
+		trimmed := strings.TrimSpace(g)
+		if trimmed == "" || trimmed != g {
+			return fmt.Errorf("acorn %q routing.file_globs[%d] must be non-empty without leading/trailing whitespace", expectedName, i)
+		}
+		if len(g) > maxRoutingGlobBytes {
+			return fmt.Errorf("acorn %q routing.file_globs[%d] exceeds max length of %d bytes", expectedName, i, maxRoutingGlobBytes)
+		}
+		if hasControlChars(g) {
+			return fmt.Errorf("acorn %q routing.file_globs[%d] must not contain control characters", expectedName, i)
+		}
+		slashed := filepath.ToSlash(g)
+		if strings.HasPrefix(slashed, "/") || strings.HasPrefix(slashed, "~") || strings.Contains(slashed, "..") {
+			return fmt.Errorf("acorn %q routing.file_globs[%d] %q must be a relative pattern without '..'", expectedName, i, g)
+		}
+		for _, seg := range strings.Split(slashed, "/") {
+			if seg == "**" {
+				continue
+			}
+			if _, err := filepath.Match(seg, ""); err != nil {
+				return fmt.Errorf("acorn %q routing.file_globs[%d] %q has invalid glob syntax: %w", expectedName, i, g, err)
+			}
+		}
+	}
+	if len(r.Signals) > maxRoutingSignals {
+		return fmt.Errorf("acorn %q routing.signals exceeds max count of %d", expectedName, maxRoutingSignals)
+	}
+	for i, sig := range r.Signals {
+		trimmed := strings.TrimSpace(sig)
+		if trimmed == "" || trimmed != sig {
+			return fmt.Errorf("acorn %q routing.signals[%d] must be non-empty without leading/trailing whitespace", expectedName, i)
+		}
+		if len(sig) > maxRoutingSignalBytes {
+			return fmt.Errorf("acorn %q routing.signals[%d] exceeds max length of %d bytes", expectedName, i, maxRoutingSignalBytes)
+		}
+		if hasControlChars(sig) {
+			return fmt.Errorf("acorn %q routing.signals[%d] must not contain control characters", expectedName, i)
+		}
+	}
+	return nil
 }
 
 func resolveSafeSubpath(root, rel string) (string, error) {

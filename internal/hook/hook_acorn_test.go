@@ -207,3 +207,77 @@ func TestHookSessionStart_AcornPersonaOverlayAndZeroPollution(t *testing.T) {
 		t.Fatalf("expected warning note on invalid acorn, got %s", outWarn.String())
 	}
 }
+
+func TestHookSessionStart_InjectsAcornDecisionTableForPMCoSCTO(t *testing.T) {
+	tmp := t.TempDir()
+	orgDir := filepath.Join(tmp, "org-pack")
+	writeTestAcornCartridge(t, orgDir, "custom-tier2", `{
+		"name": "custom-tier2",
+		"tier": 2,
+		"artifact_mode": "code",
+		"routing": {
+			"when_to_use": "Exploratory browser QA across journeys",
+			"when_not_to_use": "Per-PR automated UI gate"
+		}
+	}`, nil, "")
+
+	for _, tc := range []struct {
+		name      string
+		payload   string
+		env       map[string]string
+		wantTable bool
+	}{
+		{
+			name:    "PM receives decision table",
+			payload: `{"cwd":"` + tmp + `"}`,
+			env: map[string]string{
+				"BSQ_ROLE":        "pm",
+				"BSQ_SESSION":     "BS-PM-test",
+				"BSQ_PROJECT":     "test",
+				bsq.EnvOrgPackDir: orgDir,
+			},
+			wantTable: true,
+		},
+		{
+			name:    "CoS receives decision table",
+			payload: `{"cwd":"` + tmp + `"}`,
+			env: map[string]string{
+				"BSQ_ROLE":        "orchestrator",
+				"BSQ_SESSION":     "BS-Test",
+				bsq.EnvOrgPackDir: orgDir,
+			},
+			wantTable: true,
+		},
+		{
+			name:    "CTO worker receives decision table",
+			payload: `{"cwd":"` + tmp + `","agent_id":"cto-1","agent_type":"cto"}`,
+			env: map[string]string{
+				"BSQ_ROLE":        "orchestrator",
+				"BSQ_SESSION":     "BS-Test",
+				bsq.EnvOrgPackDir: orgDir,
+			},
+			wantTable: true,
+		},
+		{
+			name:    "Builder worker does not receive decision table",
+			payload: `{"cwd":"` + tmp + `"}`,
+			env: map[string]string{
+				"BSQ_ROLE":        "orchestrator",
+				"BSQ_AGENT_ROLE":  "builder",
+				"BSQ_SESSION":     "BS-Test",
+				bsq.EnvOrgPackDir: orgDir,
+			},
+			wantTable: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			RunHook("session-start", strings.NewReader(tc.payload), &out, "/dev/null", testEnvLookup(tc.env))
+			got := out.String()
+			hasTable := strings.Contains(got, "## Acorn Routing Decision Table") && strings.Contains(got, "| custom-tier2 | 2 |")
+			if hasTable != tc.wantTable {
+				t.Fatalf("hasTable=%v, want %v; output:\n%s", hasTable, tc.wantTable, got)
+			}
+		})
+	}
+}

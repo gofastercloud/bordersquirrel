@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gofastercloud/bordersquirrel/internal/acorn"
 	"github.com/gofastercloud/bordersquirrel/internal/bsq"
 	"github.com/gofastercloud/bordersquirrel/internal/gate"
 )
@@ -112,5 +113,25 @@ func TestVerifyAndLandCmd_VisualFlags(t *testing.T) {
 					gotOpts.VisualMode, gotOpts.VisualCommand, gotOpts.VisualURL, tc.wantMode, tc.wantCmd, tc.wantURL)
 			}
 		})
+	}
+}
+
+func TestVerifyAndLand_SpecialistAcornMatching(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	if !isVisualGateSpecialistMatched([]string{"internal/web/static/app.css"}, acorn.LoadOptions{}) {
+		t.Fatalf("expected visual-reviewer to match internal/web/static/app.css")
+	}
+	if isVisualGateSpecialistMatched([]string{"internal/cli/verify_land_cmd.go"}, acorn.LoadOptions{}) {
+		t.Fatalf("did not expect visual-reviewer to match Go CLI file")
+	}
+
+	matches, err := matchVerifyLandSpecialists([]string{".github/workflows/ci.yml", "docs/acorns-authoring.md"}, acorn.LoadOptions{})
+	if err != nil {
+		t.Fatalf("matchVerifyLandSpecialists: %v", err)
+	}
+	if len(matches) < 2 {
+		t.Fatalf("expected at least 2 specialist matches, got %+v", matches)
 	}
 }

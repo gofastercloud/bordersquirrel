@@ -4,6 +4,32 @@
   "tier": 1,
   "description": "Mathematical and formal verification factory for proofs, invariants, TLA+/Lean/Coq/Alloy models, and deterministic proof-hygiene checks with a blind Formal Critic.",
   "artifact_mode": "proof",
+  "routing": {
+    "when_to_use": "Formal verification, Lean 4/Coq/TLA+/Alloy models, and mathematical invariants",
+    "when_not_to_use": "Unit/E2E software tests (use qa-engineer) or black-box CLI/API contracts (use cli-api-qa)",
+    "file_globs": [
+      "**/*.lean",
+      "**/*.v",
+      "**/*.tla",
+      "**/*.thy",
+      "**/*.als",
+      "proofs/**",
+      "specs/**"
+    ],
+    "signals": [
+      "proof",
+      "formal verification",
+      "invariant",
+      "lean",
+      "lean4",
+      "coq",
+      "tla+",
+      "alloy",
+      "theorem",
+      "smt",
+      "z3"
+    ]
+  },
   "models": {
     "cto": "gemini-4-neon-high",
     "worker": "gemini-4-neon-medium",

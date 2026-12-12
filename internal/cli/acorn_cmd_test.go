@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -807,4 +808,93 @@ func TestAcornShowDeprecationAndInitAndNewChecks(t *testing.T) {
 	if vrRep.Passed || len(vrRep.Findings) == 0 {
 		t.Fatalf("expected failing visual-reviewer report, got %+v", vrRep)
 	}
+}
+
+func TestRunAcornCmdListGuideAndMatch(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	t.Run("list guide", func(t *testing.T) {
+		var out, errBuf bytes.Buffer
+		code := runAcornCmd([]string{"list", "--guide"}, &out, &errBuf)
+		if code != 0 {
+			t.Fatalf("code = %d, stderr = %s", code, errBuf.String())
+		}
+		got := out.String()
+		if !strings.Contains(got, "## Acorn Routing Decision Table") || !strings.Contains(got, "| architect | 1 |") || !strings.Contains(got, "| visual-reviewer | 1 |") {
+			t.Fatalf("unexpected --guide output:\n%s", got)
+		}
+		if strings.Contains(got, "| press | 3 |") {
+			t.Fatalf("did not expect tier-3 press without --all:\n%s", got)
+		}
+
+		out.Reset()
+		errBuf.Reset()
+		code = runAcornCmd([]string{"list", "--all", "--guide"}, &out, &errBuf)
+		if code != 0 {
+			t.Fatalf("code = %d, stderr = %s", code, errBuf.String())
+		}
+		if !strings.Contains(out.String(), "| press | 3 |") || !strings.Contains(out.String(), "| studio | 3 |") {
+			t.Fatalf("expected tier-3 acorns with --all --guide:\n%s", out.String())
+		}
+	})
+
+	t.Run("match files and signals json", func(t *testing.T) {
+		var out, errBuf bytes.Buffer
+		code := runAcornCmd([]string{"match", "--files", "internal/web/app.css,site/index.html", "--json"}, &out, &errBuf)
+		if code != 0 {
+			t.Fatalf("code = %d, stderr = %s", code, errBuf.String())
+		}
+		var res []acorn.MatchResult
+		if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+			t.Fatalf("unmarshal json: %v\n%s", err, out.String())
+		}
+		if len(res) == 0 || res[0].Name != "visual-reviewer" {
+			t.Fatalf("expected visual-reviewer first, got %+v", res)
+		}
+
+		out.Reset()
+		errBuf.Reset()
+		code = runAcornCmd([]string{"match", "--signals", "stride,sarif"}, &out, &errBuf)
+		if code != 0 {
+			t.Fatalf("code = %d, stderr = %s", code, errBuf.String())
+		}
+		if !strings.Contains(out.String(), "security") {
+			t.Fatalf("expected security in match output:\n%s", out.String())
+		}
+	})
+
+	t.Run("match diff and issue with deps", func(t *testing.T) {
+		var out, errBuf bytes.Buffer
+		deps := acornMatchDeps{
+			diffFiles: func(_ context.Context, _, _ string) ([]string, error) {
+				return []string{"proofs/invariant.lean"}, nil
+			},
+			issueText: func(_ context.Context, _ string, num int) (string, error) {
+				if num != 42 {
+					t.Fatalf("unexpected issue num %d", num)
+				}
+				return "Formal verification theorem in Lean 4", nil
+			},
+		}
+		code := runAcornMatchCmdWithDeps([]string{"--diff", "main..HEAD", "--issue", "42", "--json"}, &out, &errBuf, deps)
+		if code != 0 {
+			t.Fatalf("code = %d, stderr = %s", code, errBuf.String())
+		}
+		var res []acorn.MatchResult
+		if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+			t.Fatalf("unmarshal json: %v", err)
+		}
+		if len(res) == 0 || res[0].Name != "proof" {
+			t.Fatalf("expected proof first, got %+v", res)
+		}
+	})
+
+	t.Run("match missing input returns 2", func(t *testing.T) {
+		var out, errBuf bytes.Buffer
+		code := runAcornCmd([]string{"match"}, &out, &errBuf)
+		if code != 2 {
+			t.Fatalf("code = %d, want 2", code)
+		}
+	})
 }

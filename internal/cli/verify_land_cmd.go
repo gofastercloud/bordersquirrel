@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gofastercloud/bordersquirrel/internal/acorn"
 	"github.com/gofastercloud/bordersquirrel/internal/bsq"
 	"github.com/gofastercloud/bordersquirrel/internal/gate"
 )
@@ -128,4 +129,32 @@ func runVerifyAndLandCmdWithRunner(
 		return 1
 	}
 	return 0
+}
+
+// matchVerifyLandSpecialists selects specialist Acorn cartridges whose routing
+// globs match the given PR/diff file paths.
+func matchVerifyLandSpecialists(files []string, opts acorn.LoadOptions) ([]acorn.MatchResult, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	acorns, err := acorn.LoadAll(opts)
+	if err != nil {
+		return nil, err
+	}
+	return acorn.MatchAcorns(acorns, acorn.MatchInput{Files: files}), nil
+}
+
+// isVisualGateSpecialistMatched reports whether the declarative Acorn router
+// selects visual-reviewer for the given changed files.
+func isVisualGateSpecialistMatched(files []string, opts acorn.LoadOptions) bool {
+	matches, err := matchVerifyLandSpecialists(files, opts)
+	if err != nil {
+		return false
+	}
+	for _, m := range matches {
+		if m.Name == "visual-reviewer" {
+			return true
+		}
+	}
+	return false
 }
