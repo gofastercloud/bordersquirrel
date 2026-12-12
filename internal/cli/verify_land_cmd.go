@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/gofastercloud/bordersquirrel/internal/acorn"
 	"github.com/gofastercloud/bordersquirrel/internal/bsq"
 	"github.com/gofastercloud/bordersquirrel/internal/gate"
 )
@@ -57,8 +60,16 @@ Flags:
   --visual-url <url>                     Preview URL for visual-reviewer gate`)
 }
 
+type verifyAndLandDeps struct {
+	runner         func(context.Context, gate.VerifyAndLandOptions) (gate.VerifyAndLandReceipt, error)
+	prChangedFiles func(context.Context, string, int) ([]string, error)
+}
+
 func runVerifyAndLandCmd(args []string, stdout, stderr io.Writer) int {
-	return runVerifyAndLandCmdWithRunner(args, stdout, stderr, gate.RunVerifyAndLand)
+	return runVerifyAndLandCmdWithDeps(args, stdout, stderr, verifyAndLandDeps{
+		runner:         gate.RunVerifyAndLand,
+		prChangedFiles: fetchPRChangedFiles,
+	})
 }
 
 func runVerifyAndLandCmdWithRunner(
@@ -66,7 +77,16 @@ func runVerifyAndLandCmdWithRunner(
 	stdout, stderr io.Writer,
 	runner func(context.Context, gate.VerifyAndLandOptions) (gate.VerifyAndLandReceipt, error),
 ) int {
+	return runVerifyAndLandCmdWithDeps(args, stdout, stderr, verifyAndLandDeps{runner: runner})
+}
+
+func runVerifyAndLandCmdWithDeps(
+	args []string,
+	stdout, stderr io.Writer,
+	deps verifyAndLandDeps,
+) int {
 	stdout, stderr = defaultStdio(stdout, stderr)
+	runner := deps.runner
 	if runner == nil {
 		runner = gate.RunVerifyAndLand
 	}
@@ -106,15 +126,25 @@ func runVerifyAndLandCmdWithRunner(
 		return 2
 	}
 
+	workdir := strings.TrimSpace(*workdirFlag)
+	resolvedVisualMode := visualMode.String()
+	if resolvedVisualMode == "auto" && deps.prChangedFiles != nil {
+		if changed, err := deps.prChangedFiles(context.Background(), workdir, prNumber); err == nil && len(changed) > 0 {
+			if isVisualGateSpecialistMatched(changed, acornLoadOpts("", workdir)) {
+				resolvedVisualMode = "on"
+			}
+		}
+	}
+
 	receipt, runErr := runner(context.Background(), gate.VerifyAndLandOptions{
-		Workdir:       strings.TrimSpace(*workdirFlag),
+		Workdir:       workdir,
 		PRNumber:      prNumber,
 		MaxBounces:    *maxBouncesFlag,
 		MergePolicy:   bsq.MergePolicy(strings.TrimSpace(*policyFlag)),
 		Format:        format,
 		DryRun:        *dryRunFlag,
 		Session:       bsq.ResolveSessionEnv(os.Getenv),
-		VisualMode:    visualMode.String(),
+		VisualMode:    resolvedVisualMode,
 		VisualCommand: strings.TrimSpace(*visualCmdFlag),
 		VisualURL:     strings.TrimSpace(*visualURLFlag),
 	})
@@ -128,4 +158,58 @@ func runVerifyAndLandCmdWithRunner(
 		return 1
 	}
 	return 0
+}
+
+// matchVerifyLandSpecialists selects specialist Acorn cartridges whose routing
+// globs match the given PR/diff file paths.
+func matchVerifyLandSpecialists(files []string, opts acorn.LoadOptions) ([]acorn.MatchResult, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	acorns, err := acorn.LoadAll(opts)
+	if err != nil {
+		return nil, err
+	}
+	return acorn.MatchAcorns(acorns, acorn.MatchInput{Files: files}), nil
+}
+
+// isVisualGateSpecialistMatched reports whether the declarative Acorn router
+// selects visual-reviewer for the given changed files.
+func isVisualGateSpecialistMatched(files []string, opts acorn.LoadOptions) bool {
+	matches, err := matchVerifyLandSpecialists(files, opts)
+	if err != nil {
+		return false
+	}
+	for _, m := range matches {
+		if m.Name == "visual-reviewer" {
+			return true
+		}
+	}
+	return false
+}
+
+func fetchPRChangedFiles(ctx context.Context, workdir string, prNumber int) ([]string, error) {
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	args := []string{"pr", "diff", strconv.Itoa(prNumber), "--name-only"}
+	bin := "gh"
+	if exe, err := os.Executable(); err == nil && strings.TrimSpace(exe) != "" {
+		bin = exe
+		args = append([]string{"gh"}, args...)
+	}
+	cmd := exec.CommandContext(cctx, bin, args...)
+	if workdir != "" {
+		cmd.Dir = workdir
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			files = append(files, trimmed)
+		}
+	}
+	return files, nil
 }

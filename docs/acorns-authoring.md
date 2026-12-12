@@ -55,6 +55,12 @@ bsq acorn init my-acorn --mode code --tier 4
     "worker": "gemini-4-neon-medium",
     "critic": "gemini-4-neon-high"
   },
+  "routing": {
+    "when_to_use": "Domain-specific workflows matching these files or signals",
+    "when_not_to_use": "Tasks better served by sibling Acorns",
+    "file_globs": ["internal/my-domain/**", "**/*.myext"],
+    "signals": ["my-domain", "keyword"]
+  },
   "grant_defaults": {
     "read_only_repo": false,
     "allowed_write_globs": ["internal/**", "docs/**"],
@@ -103,6 +109,27 @@ BorderSquirrel resolves each role's model in strict **4-tier precedence**:
 ### Declarative Governance Backfill (`backfill`)
 
 An optional `backfill` block configures `bsq acorn backfill --acorn <name>` with `description`, `artifacts`, `inputs`, `provenance`, `guardrails`, and a required non-empty `prompt`. Backfilled drafts must never clobber existing accepted documents and must carry `status: proposed`, `source: backfill`, `inferred: true`, `confidence`, and non-empty `evidence` anchors.
+
+### Self-Describing Routing (`routing`) & Zero-Token Matching
+
+An optional `routing` block lets every Acorn declare when it should—and should not—be summoned:
+
+- `when_to_use` (<= 512 bytes, single line): concise summary of the Acorn's target domain.
+- `when_not_to_use` (<= 512 bytes, single line): explicit disambiguation boundary against sibling Acorns.
+- `file_globs` (<= 64 relative glob patterns, supporting `**`): repository paths that trigger this Acorn.
+- `signals` (<= 64 terms): issue/PR keywords matched with word boundaries.
+
+BorderSquirrel injects a compact Decision Table of installed Tier 1, Tier 2, and Tier 4 Acorns into `SessionStart` hooks for PM, CoS, and CTO sessions, and exposes zero-token deterministic routing via the CLI:
+
+```sh
+# Print the compact routing Decision Table (add --all for Tier 3)
+bsq acorn list --guide
+
+# Match a Git diff, file list, GitHub issue, or signal terms to Acorns
+bsq acorn match --diff main..HEAD
+bsq acorn match --files internal/web/app.css,site/index.html --json
+bsq acorn match --issue 42 --signals stride,sarif
+```
 
 ## 3-Tier Resolution & Monotonic Precedence
 

@@ -4,6 +4,29 @@
   "tier": 1,
   "description": "Technical documentation and DevRel factory covering in-repo docs, quickstarts, tutorials, sample repos, changelogs, and API references with deterministic link/code-anchor checks and a blind Documentation Critic.",
   "artifact_mode": "document",
+  "routing": {
+    "when_to_use": "In-repo documentation, READMEs, quickstarts, tutorials, changelogs, and API references",
+    "when_not_to_use": "Long-form books/whitepapers (use press), executive slide decks (use studio), or ADRs (use architect)",
+    "file_globs": [
+      "README.md",
+      "CHANGELOG.md",
+      "CONTRIBUTING.md",
+      "docs/**/*.md",
+      "docs/**/*.mdx",
+      "tutorials/**",
+      "examples/**"
+    ],
+    "signals": [
+      "docs",
+      "documentation",
+      "readme",
+      "quickstart",
+      "tutorial",
+      "changelog",
+      "api reference",
+      "devrel"
+    ]
+  },
   "models": {
     "cto": "gemini-4-neon-high",
     "worker": "gemini-4-neon-medium",

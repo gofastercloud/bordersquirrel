@@ -7,6 +7,25 @@
   ],
   "description": "C4 architecture diagrams, TOGAF viewpoints and NFRs, SABSA trust boundaries, and MADR decision records with exact codebase anchors and a blind Architecture & Trade-Off Critic.",
   "artifact_mode": "document",
+  "routing": {
+    "when_to_use": "C4 diagrams, ADRs, TOGAF viewpoints, NFRs, and system architecture reviews",
+    "when_not_to_use": "Threat modelling/SARIF (use security), feature implementation, or whitepapers (use press)",
+    "file_globs": [
+      "architecture/**",
+      "docs/decisions/adr/**",
+      "docs/requirements/**"
+    ],
+    "signals": [
+      "architecture",
+      "adr",
+      "c4",
+      "diagram",
+      "nfr",
+      "togaf",
+      "system design",
+      "trade-off"
+    ]
+  },
   "models": {
     "cto": "gemini-4-neon-high",
     "worker": "gemini-4-neon-medium",

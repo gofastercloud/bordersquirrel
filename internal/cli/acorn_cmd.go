@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -27,7 +28,8 @@ func acornUsage(w io.Writer) {
 	fmt.Fprintln(w, `Usage: bsq acorn <subcommand> [flags]
 
 Subcommands:
-  list       List available Acorn domain cartridges (--all, --tier <1|2|3|4|all>, --json, --org-pack <dir>)
+  list       List available Acorn domain cartridges (--all, --tier <1|2|3|4|all>, --guide, --json, --org-pack <dir>)
+  match      Match diff/files/issue/signals to recommended Acorn cartridges (--diff, --files, --issue, --signals, --json)
   show       Show details for a named Acorn cartridge (<name> [--json] [--org-pack <dir>])
   check      Run deterministic Layer-1 Acorn checks (<security|architect|devops|qa-engineer|web-designer|technical-writer|proof|studio-density|studio-overflow> [workdir] [--url <loopback-url>] [--json])
   init       Scaffold a new Tier 4 custom Acorn cartridge (<name> [--dir <path>] [--mode code|document|proof] [--tier 4] [--json])
@@ -48,6 +50,8 @@ func runAcornCmd(args []string, stdout, stderr io.Writer) int {
 	switch sub {
 	case "list":
 		return runAcornListCmd(rest, stdout, stderr)
+	case "match":
+		return runAcornMatchCmd(rest, stdout, stderr)
 	case "show":
 		return runAcornShowCmd(rest, stdout, stderr)
 	case "check":
@@ -174,6 +178,7 @@ func runAcornListCmd(args []string, stdout, stderr io.Writer) int {
 	jsonFlag := fs.Bool("json", false, "output JSON array")
 	allFlag := fs.Bool("all", false, "include built-in Tier 2 and Tier 3 cartridges")
 	tierFlag := fs.String("tier", "", "filter by tier (1, 2, 3, 4, or all)")
+	guideFlag := fs.Bool("guide", false, "output compact Acorn routing decision table")
 	orgPackFlag := fs.String("org-pack", "", "optional organisation pack directory (defaults to BSQ_ORG_PACK_DIR)")
 	if code, ok := parseFlags(fs, args); !ok {
 		return code
@@ -220,6 +225,15 @@ func runAcornListCmd(args []string, stdout, stderr io.Writer) int {
 			})
 		}
 		return writeJSON(stdout, stderr, "bsq acorn list", views)
+	}
+	if *guideFlag {
+		table := acorn.RenderSummaryDecisionTable(summaries)
+		if table == "" {
+			fmt.Fprintln(stdout, "No Acorn cartridges with routing metadata installed.")
+			return 0
+		}
+		fmt.Fprintln(stdout, table)
+		return 0
 	}
 	if len(summaries) == 0 {
 		fmt.Fprintln(stdout, "No Acorn cartridges installed.")
@@ -675,4 +689,175 @@ func scaffoldAcornCartridge(dir string, name string, mode acorn.ArtifactMode, ti
 		}
 	}
 	return nil
+}
+
+type acornMatchDeps struct {
+	diffFiles func(ctx context.Context, workdir, diffRange string) ([]string, error)
+	issueText func(ctx context.Context, workdir string, issueNum int) (string, error)
+}
+
+func runAcornMatchCmd(args []string, stdout, stderr io.Writer) int {
+	return runAcornMatchCmdWithDeps(args, stdout, stderr, acornMatchDeps{
+		diffFiles: gitDiffChangedFiles,
+		issueText: fetchIssueTitleAndBody,
+	})
+}
+
+func runAcornMatchCmdWithDeps(args []string, stdout, stderr io.Writer, deps acornMatchDeps) int {
+	const matchUsage = "Usage: bsq acorn match [--diff <range> | --files <paths> | --issue <N> | --signals <terms>] [--workdir <dir>] [--org-pack <dir>] [--json]"
+	fs := newFlagSet("acorn match", stderr)
+	diffFlag := fs.String("diff", "", "git diff range (e.g. main..HEAD, HEAD~1, staged)")
+	filesFlag := fs.String("files", "", "comma-separated file paths")
+	issueFlag := fs.Int("issue", 0, "GitHub issue number to match against title and body")
+	signalsFlag := fs.String("signals", "", "comma-separated signal terms")
+	workdirFlag := fs.String("workdir", ".", "repository working directory")
+	orgPackFlag := fs.String("org-pack", "", "optional organisation pack directory (defaults to BSQ_ORG_PACK_DIR)")
+	jsonFlag := fs.Bool("json", false, "output JSON array")
+	fs.Usage = func() { fmt.Fprintln(stdout, matchUsage) }
+
+	pos, err := parseFlagsMixed(fs, args)
+	if err != nil {
+		return flagExitCode(err)
+	}
+
+	diffRange := strings.TrimSpace(*diffFlag)
+	files := splitCSVItems(*filesFlag)
+	for _, p := range pos {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			files = append(files, trimmed)
+		}
+	}
+	signals := splitCSVItems(*signalsFlag)
+	issueNum := *issueFlag
+	if issueNum < 0 {
+		fmt.Fprintf(stderr, "bsq acorn match: invalid --issue %d (must be positive)\n", issueNum)
+		return 2
+	}
+	if diffRange == "" && len(files) == 0 && issueNum == 0 && len(signals) == 0 {
+		fmt.Fprintln(stderr, "bsq acorn match: specify at least one of --diff, --files, --issue, or --signals")
+		fmt.Fprintln(stderr, matchUsage)
+		return 2
+	}
+
+	workdir := strings.TrimSpace(*workdirFlag)
+	if workdir == "" {
+		workdir = "."
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	if diffRange != "" {
+		changed, err := deps.diffFiles(ctx, workdir, diffRange)
+		if err != nil {
+			return errExit(stderr, "bsq acorn match", err)
+		}
+		files = append(files, changed...)
+	}
+
+	var text string
+	if issueNum > 0 {
+		txt, err := deps.issueText(ctx, workdir, issueNum)
+		if err != nil {
+			return errExit(stderr, "bsq acorn match", err)
+		}
+		text = txt
+	}
+
+	acorns, err := acorn.LoadAll(acornLoadOpts(*orgPackFlag, workdir))
+	if err != nil {
+		return errExit(stderr, "bsq acorn match", err)
+	}
+	results := acorn.MatchAcorns(acorns, acorn.MatchInput{
+		Files:   files,
+		Signals: signals,
+		Text:    text,
+	})
+	if *jsonFlag {
+		if results == nil {
+			results = []acorn.MatchResult{}
+		}
+		return writeJSON(stdout, stderr, "bsq acorn match", results)
+	}
+	if len(results) == 0 {
+		fmt.Fprintln(stdout, "No matching Acorn cartridges.")
+		return 0
+	}
+
+	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tTIER\tSCORE\tMATCHED\tWHEN TO USE")
+	for _, r := range results {
+		var matched []string
+		if len(r.MatchedFiles) > 0 {
+			matched = append(matched, fmt.Sprintf("files=%s", strings.Join(r.MatchedFiles, ",")))
+		}
+		if len(r.MatchedSignals) > 0 {
+			matched = append(matched, fmt.Sprintf("signals=%s", strings.Join(r.MatchedSignals, ",")))
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", r.Name, acorn.FormatTierLabel(r.Tier), r.Score, strings.Join(matched, " "), r.WhenToUse)
+	}
+	_ = tw.Flush()
+	return 0
+}
+
+func splitCSVItems(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func gitDiffChangedFiles(ctx context.Context, workdir, diffRange string) ([]string, error) {
+	if strings.ContainsAny(diffRange, "\x00\r\n") {
+		return nil, errors.New("invalid --diff range")
+	}
+	if strings.HasPrefix(diffRange, "-") && diffRange != "--staged" && diffRange != "--cached" {
+		return nil, fmt.Errorf("invalid --diff range %q", diffRange)
+	}
+	args := []string{"-C", workdir, "diff", "--name-only"}
+	if diffRange == "staged" {
+		args = append(args, "--staged")
+	} else {
+		args = append(args, diffRange)
+	}
+	out, err := exec.CommandContext(ctx, "git", args...).CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("git diff %q: %w (%s)", diffRange, err, strings.TrimSpace(string(out)))
+	}
+	var files []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			files = append(files, trimmed)
+		}
+	}
+	return files, nil
+}
+
+func fetchIssueTitleAndBody(ctx context.Context, workdir string, issueNum int) (string, error) {
+	args := []string{"issue", "view", strconv.Itoa(issueNum), "--json", "title,body"}
+	bin := "gh"
+	if exe, err := os.Executable(); err == nil && strings.TrimSpace(exe) != "" {
+		bin = exe
+		args = append([]string{"gh"}, args...)
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = workdir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("fetch issue #%d: %w (%s)", issueNum, err, strings.TrimSpace(string(out)))
+	}
+	var parsed struct {
+		Title string `json:"title"`
+		Body  string `json:"body"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		return "", fmt.Errorf("parse issue #%d JSON: %w", issueNum, err)
+	}
+	return strings.TrimSpace(parsed.Title + "\n" + parsed.Body), nil
 }

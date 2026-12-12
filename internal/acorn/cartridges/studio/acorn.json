@@ -4,6 +4,23 @@
   "tier": 3,
   "description": "Executive deck & visual explainer factory with locked theme, sharded slides/charts/panels, deterministic density budget, BSQ_PORT_HTTP preview, and Pyramid Principle Critic",
   "artifact_mode": "document",
+  "routing": {
+    "when_to_use": "Executive slide decks, Marp/Slidev presentations, and visual explainers",
+    "when_not_to_use": "Long-form prose/whitepapers (use press) or web application UIs (use web-designer)",
+    "file_globs": [
+      "slides/**/*.md",
+      "theme/**"
+    ],
+    "signals": [
+      "slides",
+      "deck",
+      "presentation",
+      "marp",
+      "slidev",
+      "visual explainer",
+      "pyramid principle"
+    ]
+  },
   "models": {
     "cto": "gemini-4-neon-high",
     "worker": "gemini-4-neon-medium",
