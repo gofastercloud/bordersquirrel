@@ -134,4 +134,45 @@ func TestVerifyAndLand_SpecialistAcornMatching(t *testing.T) {
 	if len(matches) < 2 {
 		t.Fatalf("expected at least 2 specialist matches, got %+v", matches)
 	}
+
+	// Verify live runVerifyAndLandCmdWithDeps promotes --visual=auto -> "on" when PR files match visual-reviewer.
+	var gotOpts gate.VerifyAndLandOptions
+	var out, errBuf bytes.Buffer
+	code := runVerifyAndLandCmdWithDeps([]string{"77"}, &out, &errBuf, verifyAndLandDeps{
+		prChangedFiles: func(_ context.Context, _ string, pr int) ([]string, error) {
+			if pr != 77 {
+				t.Fatalf("unexpected PR %d", pr)
+			}
+			return []string{"site/index.html"}, nil
+		},
+		runner: func(_ context.Context, opts gate.VerifyAndLandOptions) (gate.VerifyAndLandReceipt, error) {
+			gotOpts = opts
+			return gate.VerifyAndLandReceipt{PR: opts.PRNumber, Status: "merged", Stage: "complete", Merged: true}, nil
+		},
+	})
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %s", code, errBuf.String())
+	}
+	if gotOpts.VisualMode != "on" {
+		t.Fatalf("expected VisualMode=on when visual-reviewer routing globs match, got %q", gotOpts.VisualMode)
+	}
+
+	// Non-UI PR files keep VisualMode="auto".
+	out.Reset()
+	errBuf.Reset()
+	code = runVerifyAndLandCmdWithDeps([]string{"78"}, &out, &errBuf, verifyAndLandDeps{
+		prChangedFiles: func(_ context.Context, _ string, _ int) ([]string, error) {
+			return []string{"internal/cli/verify_land_cmd.go"}, nil
+		},
+		runner: func(_ context.Context, opts gate.VerifyAndLandOptions) (gate.VerifyAndLandReceipt, error) {
+			gotOpts = opts
+			return gate.VerifyAndLandReceipt{PR: opts.PRNumber, Status: "merged", Stage: "complete", Merged: true}, nil
+		},
+	})
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %s", code, errBuf.String())
+	}
+	if gotOpts.VisualMode != "auto" {
+		t.Fatalf("expected VisualMode=auto for non-UI files, got %q", gotOpts.VisualMode)
+	}
 }

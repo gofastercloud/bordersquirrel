@@ -93,6 +93,17 @@ func TestMatchGlob(t *testing.T) {
 			t.Errorf("MatchGlob(%q, %q) = %v, want %v", tc.pattern, tc.path, got, tc.want)
 		}
 	}
+
+	// Multi-** non-matching regression test (must complete in < 5ms, no exponential backtracking).
+	pat := strings.Repeat("**/a", 12) + "/**/z"
+	path := strings.Repeat("a/", 30) + "y"
+	start := time.Now()
+	if MatchGlob(pat, path) {
+		t.Fatalf("expected non-matching multi-** path to return false")
+	}
+	if elapsed := time.Since(start); elapsed >= 5*time.Millisecond {
+		t.Fatalf("multi-** MatchGlob took %v, expected < 5ms", elapsed)
+	}
 }
 
 func TestMatchAcornsAndWordBoundaries(t *testing.T) {

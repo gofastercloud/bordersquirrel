@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -34,14 +35,45 @@ type MatchResult struct {
 }
 
 // MatchGlob reports whether a repository-relative path matches a glob pattern
-// supporting recursive "**" directory segments.
+// supporting recursive "**" directory segments in O(P*T) time without backtracking blowup.
 func MatchGlob(pattern, target string) bool {
 	normPat := normalizeMatchPath(pattern)
 	normTarget := normalizeMatchPath(target)
 	if normPat == "" || normTarget == "" {
 		return false
 	}
-	return matchSegments(strings.Split(normPat, "/"), strings.Split(normTarget, "/"))
+	return matchGlobSegments(strings.Split(normPat, "/"), strings.Split(normTarget, "/"))
+}
+
+func matchGlobSegments(pat, path []string) bool {
+	pi, ti := 0, 0
+	starP, starT := -1, -1
+	for ti < len(path) {
+		if pi < len(pat) && pat[pi] == "**" {
+			starP = pi
+			starT = ti
+			pi++
+			continue
+		}
+		if pi < len(pat) {
+			if ok, err := filepath.Match(pat[pi], path[ti]); err == nil && ok {
+				pi++
+				ti++
+				continue
+			}
+		}
+		if starP != -1 {
+			pi = starP + 1
+			starT++
+			ti = starT
+			continue
+		}
+		return false
+	}
+	for pi < len(pat) && pat[pi] == "**" {
+		pi++
+	}
+	return pi == len(pat)
 }
 
 // MatchAnyGlob reports whether target matches any pattern in globs.
@@ -196,12 +228,24 @@ func containsWordOrPhrase(haystack, needle string) bool {
 		}
 		pos := start + idx
 		end := pos + len(needle)
-		leftOK := pos == 0 || !isWordChar(rune(haystack[pos-1]))
-		rightOK := end == len(haystack) || !isWordChar(rune(haystack[end]))
+		leftOK := pos == 0
+		if !leftOK {
+			r, _ := utf8.DecodeLastRuneInString(haystack[:pos])
+			leftOK = !isWordChar(r)
+		}
+		rightOK := end == len(haystack)
+		if !rightOK {
+			r, _ := utf8.DecodeRuneInString(haystack[end:])
+			rightOK = !isWordChar(r)
+		}
 		if leftOK && rightOK {
 			return true
 		}
-		start = pos + 1
+		_, size := utf8.DecodeRuneInString(haystack[pos:])
+		if size <= 0 {
+			size = 1
+		}
+		start = pos + size
 	}
 }
 
