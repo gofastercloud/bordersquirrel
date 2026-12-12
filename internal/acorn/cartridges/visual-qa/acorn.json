@@ -1,0 +1,110 @@
+{
+  "name": "visual-qa",
+  "version": "1.0.0",
+  "tier": 2,
+  "description": "Exploratory and cross-viewport Visual QA specialist covering multi-step user journeys, dark/light themes, zoom/font scaling, visual-diff baselines, WCAG 2.2 keyboard traversal, CLS, and empty/loading/error/overflow states.",
+  "artifact_mode": "proof",
+  "routing": {
+    "when_to_use": "Exploratory multi-step visual QA across desktop/tablet/mobile viewports, light/dark themes, zoom scaling, keyboard traversal, and edge states",
+    "when_not_to_use": "Fast per-PR static HTML/CSS contrast gating (use visual-reviewer) or unit/API test automation (use qa-engineer or cli-api-qa)",
+    "file_globs": [
+      "visual-qa/**",
+      "e2e/**",
+      "playwright.config.*",
+      "**/*.html",
+      "**/*.css",
+      "**/*.tsx",
+      "**/*.svelte",
+      "**/*.vue"
+    ],
+    "signals": [
+      "visual qa",
+      "exploratory qa",
+      "viewport",
+      "dark mode",
+      "zoom",
+      "cls",
+      "keyboard traversal",
+      "screenshot pack"
+    ]
+  },
+  "models": {
+    "cos": "gemini-4-neon-high",
+    "cto": "gemini-4-neon-high",
+    "worker": "gemini-4-neon-medium",
+    "critic": "gemini-4-neon-high"
+  },
+  "grant_defaults": {
+    "read_only_repo": true,
+    "allow_web_research": false
+  },
+  "verify": {
+    "revert_check": false,
+    "rules": [
+      {
+        "name": "visual-qa-report-hygiene",
+        "type": "markdown_hygiene",
+        "globs": ["visual-qa/**/*.md"],
+        "check_fences": true,
+        "check_empty_headings": true,
+        "check_relative_links": true
+      },
+      {
+        "name": "visual-qa-viewport-meta",
+        "type": "regex_rule",
+        "globs": ["**/*.html", "**/*.htm"],
+        "strip_html_comments": true,
+        "whole_file": true,
+        "pattern": "(?is)<meta\\b[^>]*(?:\\bname\\s*=\\s*[\"']viewport[\"'][^>]*\\bcontent\\s*=\\s*[\"'][^\"'\\s>]+|\\bcontent\\s*=\\s*[\"'][^\"'\\s>]+[^>]*\\bname\\s*=\\s*[\"']viewport[\"'])",
+        "mode": "require",
+        "message": "missing <meta name=\"viewport\" content=\"...\"> tag"
+      },
+      {
+        "name": "visual-qa-outline-focus",
+        "type": "regex_rule",
+        "severity": "advisory",
+        "globs": ["**/*.css", "**/*.html", "**/*.htm"],
+        "unless_content_matches": "(?i):focus-visible\\b",
+        "pattern": "(?i)\\boutline\\s*:\\s*(?:none|0(?:px|em|rem)?)\\b",
+        "mode": "forbid",
+        "message": "outline: none/0 found without a :focus-visible replacement"
+      },
+      {
+        "name": "visual-qa-playwright-smoke",
+        "type": "command_check",
+        "command": "npx",
+        "args": ["playwright", "test", "--reporter=list"],
+        "when_any_path_exists": ["playwright.config.ts", "playwright.config.js"],
+        "requires_preview": true,
+        "optional": true,
+        "skip_if_missing": true,
+        "timeout_seconds": 120
+      }
+    ],
+    "layer1_commands": [
+      {
+        "name": "visual-qa-check",
+        "command": "bsq",
+        "args": ["acorn", "check", "visual-qa", "."],
+        "severity": "blocking",
+        "format": "line"
+      }
+    ]
+  },
+  "runtime": {
+    "preview_port": true,
+    "watchdog_active_procs": ["chromium", "chrome", "playwright", "python3", "node"],
+    "doctor_binaries": [
+      {
+        "name": "playwright",
+        "required": false,
+        "install": "npx playwright install chromium (optional headless browser runner)"
+      },
+      {
+        "name": "node",
+        "required": false,
+        "install": "brew install node (optional Playwright Node runtime)"
+      }
+    ]
+  }
+}

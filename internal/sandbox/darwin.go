@@ -139,7 +139,8 @@ func CompileSeatbeltProfile(p Profile) (string, error) {
 	// Network egress policy.
 	switch strings.TrimSpace(p.NetworkPolicy) {
 	case policy.NetworkPolicyNone:
-		// Denied by (deny default).
+		// Denied by (deny default); also explicitly block mDNSResponder socket/file access.
+		writeSeatbeltMDNSResponderDeny(&b)
 	case policy.NetworkPolicyAllowlist:
 		writeSeatbeltLoopback(&b)
 		for _, ep := range p.EgressAllowlist {
@@ -150,6 +151,7 @@ func CompileSeatbeltProfile(p Profile) (string, error) {
 		}
 	default: // loopback
 		writeSeatbeltLoopback(&b)
+		writeSeatbeltMDNSResponderDeny(&b)
 	}
 
 	return b.String(), nil
@@ -160,8 +162,14 @@ func writeSeatbeltLoopback(b *strings.Builder) {
 	b.WriteString("(allow network* (local unix-socket))\n")
 	b.WriteString("(allow network* (local ip \"localhost:*\"))\n")
 	b.WriteString("(allow network* (remote ip \"localhost:*\"))\n")
-	b.WriteString("(allow network* (local ip \"127.0.0.1:*\"))\n")
-	b.WriteString("(allow network* (remote ip \"127.0.0.1:*\"))\n")
+}
+
+func writeSeatbeltMDNSResponderDeny(b *strings.Builder) {
+	for _, sockPath := range []string{"/var/run/mDNSResponder", "/private/var/run/mDNSResponder"} {
+		q := sbplQuote(sockPath)
+		fmt.Fprintf(b, "(deny network-outbound (remote unix-socket (path-literal %s)))\n", q)
+		fmt.Fprintf(b, "(deny file-read* file-write* (literal %s))\n", q)
+	}
 }
 
 func sbplQuote(s string) string {

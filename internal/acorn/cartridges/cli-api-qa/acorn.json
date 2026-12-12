@@ -1,0 +1,97 @@
+{
+  "name": "cli-api-qa",
+  "version": "1.0.0",
+  "tier": 2,
+  "description": "Black-box CLI and HTTP/JSON/GraphQL/gRPC API contract, boundary, and resilience QA specialist covering flags, exit codes, JSON schemas, stdout/stderr separation, OpenAPI conformance, auth/tenant isolation, rate-limits, and idempotency.",
+  "artifact_mode": "code",
+  "routing": {
+    "when_to_use": "Black-box CLI flag/exit-code/JSON schema verification and loopback HTTP/JSON/GraphQL/gRPC contract, auth, and resilience QA",
+    "when_not_to_use": "General unit/integration test hygiene (use qa-engineer) or browser/UI visual QA (use visual-qa or visual-reviewer)",
+    "file_globs": [
+      "qa-reports/**",
+      "openapi.*",
+      "**/*.openapi.yaml",
+      "**/*.openapi.json",
+      "**/*.proto",
+      "**/*.graphql",
+      "cmd/**",
+      "internal/cli/**"
+    ],
+    "signals": [
+      "cli qa",
+      "api qa",
+      "openapi",
+      "exit code",
+      "json schema",
+      "idempotency",
+      "rate limit",
+      "tenant isolation"
+    ]
+  },
+  "models": {
+    "cos": "gemini-4-neon-high",
+    "cto": "gemini-4-neon-high",
+    "worker": "gemini-4-neon-medium",
+    "critic": "gemini-4-neon-high"
+  },
+  "grant_defaults": {
+    "read_only_repo": false,
+    "allow_web_research": false
+  },
+  "verify": {
+    "revert_check": true,
+    "rules": [
+      {
+        "name": "cli-api-qa-no-untracked-skip",
+        "type": "regex_rule",
+        "globs": ["**/*_test.go", "**/*_test.py", "**/test_*.py", "**/*.test.ts", "**/*.spec.ts"],
+        "pattern": "\\b(?:t\\.Skip(?:Now|f)?|it\\.skip|test\\.skip|describe\\.skip|pytest\\.mark\\.skip)\\s*\\(",
+        "mode": "forbid",
+        "require_on_same_or_prev_line": "(?:#\\d+|https?://\\S+)",
+        "message": "skipped test must reference a tracking issue (#N or URL)"
+      },
+      {
+        "name": "cli-api-qa-no-hardcoded-secrets",
+        "type": "regex_rule",
+        "severity": "advisory",
+        "globs": ["**/*_test.go", "**/*.test.ts", "**/*.spec.ts", "**/test_*.py"],
+        "pattern": "(?:AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)",
+        "mode": "forbid",
+        "message": "regression tests must use synthetic disposable tokens, never real keys"
+      },
+      {
+        "name": "cli-api-qa-report-hygiene",
+        "type": "markdown_hygiene",
+        "globs": ["qa-reports/**/*.md"],
+        "check_fences": true,
+        "check_empty_headings": true,
+        "check_relative_links": true
+      }
+    ],
+    "layer1_commands": [
+      {
+        "name": "cli-api-qa-check",
+        "command": "bsq",
+        "args": ["acorn", "check", "cli-api-qa", "."],
+        "severity": "blocking",
+        "format": "line"
+      }
+    ]
+  },
+  "runtime": {
+    "preview_port": true,
+    "watchdog_active_procs": ["go", "pytest", "node", "vitest", "jest", "curl"],
+    "doctor_binaries": [
+      {
+        "name": "go",
+        "required": false,
+        "install": "brew install go (optional Go test runner)"
+      },
+      {
+        "name": "curl",
+        "required": false,
+        "install": "brew install curl (optional loopback HTTP probe)"
+      }
+    ]
+  }
+}

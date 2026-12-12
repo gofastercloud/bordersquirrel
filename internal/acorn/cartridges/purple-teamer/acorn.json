@@ -1,0 +1,94 @@
+{
+  "name": "purple-teamer",
+  "version": "1.0.0",
+  "tier": 2,
+  "description": "Sandboxed adversarial red/blue security and control verification specialist running loopback-only probes in disposable temp fixtures, requiring explicit human approval for scope expansion, and outputting permanent Go regression tests plus a signed verification report.",
+  "artifact_mode": "proof",
+  "routing": {
+    "when_to_use": "Sandboxed adversarial red/blue security control verification, bypass probing, and permanent Go regression tests in temp fixtures",
+    "when_not_to_use": "Design-time threat modelling and DFDs (use security) or functional/contract QA (use qa-engineer or cli-api-qa)",
+    "file_globs": [
+      "**/*_purple_team_test.go",
+      "security/purple-team/**",
+      "internal/sandbox/**",
+      "internal/policy/**"
+    ],
+    "signals": [
+      "purple team",
+      "purple-teamer",
+      "adversarial",
+      "bypass",
+      "exfiltration",
+      "seatbelt",
+      "beltdown",
+      "prompt injection"
+    ]
+  },
+  "models": {
+    "cos": "gemini-4-neon-high",
+    "cto": "gemini-4-neon-high",
+    "worker": "gemini-4-neon-medium",
+    "critic": "gemini-4-neon-high"
+  },
+  "grant_defaults": {
+    "read_only_repo": true,
+    "allow_web_research": false,
+    "locked_globs": [
+      ".git/**",
+      ".bsq/**",
+      ".claude/**",
+      ".gemini/**"
+    ]
+  },
+  "verify": {
+    "revert_check": false,
+    "rules": [
+      {
+        "name": "purple-teamer-no-untracked-skip",
+        "type": "regex_rule",
+        "globs": ["**/*_purple_team_test.go", "**/*_test.go"],
+        "pattern": "\\b(?:t\\.Skip(?:Now|f)?|it\\.skip|test\\.skip)\\s*\\(",
+        "mode": "forbid",
+        "require_on_same_or_prev_line": "(?:#\\d+|https?://\\S+)",
+        "message": "skipped adversarial test must reference a tracking issue (#N or URL)"
+      },
+      {
+        "name": "purple-teamer-tempdir-fixtures",
+        "type": "regex_rule",
+        "severity": "advisory",
+        "globs": ["**/*_purple_team_test.go"],
+        "pattern": "\\bt\\.TempDir\\(\\)",
+        "mode": "require",
+        "whole_file": true,
+        "message": "purple-team regression tests should isolate filesystem fixtures in t.TempDir()"
+      },
+      {
+        "name": "purple-teamer-report-hygiene",
+        "type": "markdown_hygiene",
+        "globs": ["security/purple-team/**/*.md"],
+        "check_fences": true,
+        "check_empty_headings": true,
+        "check_relative_links": true
+      }
+    ],
+    "layer1_commands": [
+      {
+        "name": "purple-teamer-check",
+        "command": "bsq",
+        "args": ["acorn", "check", "purple-teamer", "."],
+        "severity": "blocking",
+        "format": "line"
+      }
+    ]
+  },
+  "runtime": {
+    "watchdog_active_procs": ["go"],
+    "doctor_binaries": [
+      {
+        "name": "go",
+        "required": false,
+        "install": "brew install go (required for Go adversarial regression suites)"
+      }
+    ]
+  }
+}

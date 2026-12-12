@@ -20,7 +20,7 @@ func TestWave1BuiltinCatalogue(t *testing.T) {
 		gotNames = append(gotNames, s.Name)
 	}
 
-	wantNames := []string{"architect", "devops", "press", "proof", "qa-engineer", "security", "studio", "technical-writer", "visual-reviewer", "web-designer"}
+	wantNames := []string{"architect", "cli-api-qa", "devops", "press", "proof", "purple-teamer", "qa-engineer", "security", "studio", "technical-writer", "visual-qa", "visual-reviewer", "web-designer"}
 	if !slices.Equal(gotNames, wantNames) {
 		t.Fatalf("List(builtin) names = %v, want %v", gotNames, wantNames)
 	}
