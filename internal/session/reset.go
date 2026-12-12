@@ -15,6 +15,7 @@ import (
 
 	"github.com/gofastercloud/bordersquirrel/internal/bsq"
 	"github.com/gofastercloud/bordersquirrel/internal/ledger"
+	"github.com/gofastercloud/bordersquirrel/internal/runtime"
 )
 
 // RexBlockInfo represents a single block entry from `rex block ls --json`.
@@ -86,6 +87,8 @@ type ResetOptions struct {
 	ProtectedPGIDs                                                       []int
 	MaxBriefingBytes                                                     int
 	SkipBriefing, SkipReap, YOLO                                         bool
+	Runtime                                                              bsq.Runtime
+	RuntimeDriver                                                        runtime.Driver
 	Runner                                                               ResetRunner
 	Getenv                                                               func(string) string
 	Reaper                                                               func(leaseOpts PortLeaseOptions, lease PortLease, protectedPGIDs []int) (ReapResult, error)
@@ -179,9 +182,22 @@ func RunReset(opts ResetOptions) error {
 		return fmt.Errorf("block %q is not part of %s session %q", block, role, session)
 	}
 
+	rt, rtDrv, err := resolveRuntimeDriver(string(opts.Runtime), workdir, getenv, opts.RuntimeDriver)
+	if err != nil {
+		return err
+	}
+	opts.Runtime = rt
+
 	runner := opts.Runner
 	if runner == nil {
-		runner = &rexResetRunner{}
+		if rtDrv != nil {
+			runner = newRuntimeResetRunner(rtDrv)
+			if opts.WakePaneFn == nil {
+				opts.WakePaneFn = newRuntimeWakePaneFn(rtDrv)
+			}
+		} else {
+			runner = &rexResetRunner{}
+		}
 	}
 	blocks, err := listResetBlocks(runner, rexSession, targetWindow)
 	if err != nil {

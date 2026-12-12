@@ -20,6 +20,7 @@ import (
 	"github.com/gofastercloud/bordersquirrel/internal/gh"
 	"github.com/gofastercloud/bordersquirrel/internal/ledger"
 	"github.com/gofastercloud/bordersquirrel/internal/policy"
+	"github.com/gofastercloud/bordersquirrel/internal/runtime"
 )
 
 // UpRunner abstracts Rex CLI operations for RunUp and RunPromote.
@@ -72,6 +73,8 @@ type UpOptions struct {
 	PM, Standalone, Force, Refresh, YOLO                   bool
 	Repos                                                  []string
 	Backend                                                bsq.Backend
+	Runtime                                                bsq.Runtime
+	RuntimeDriver                                          runtime.Driver
 	MergePolicy                                            bsq.MergePolicy
 	CosModel, CtoModel, WorkerModel, CriticModel           string
 	TestCmd, BlinktAddr, SelfBin                           string
@@ -657,26 +660,52 @@ func RunUp(opts UpOptions) error {
 	if err != nil {
 		return err
 	}
+	rt, rtDrv, err := resolveRuntimeDriver(string(opts.Runtime), absDir, getenv, opts.RuntimeDriver)
+	if err != nil {
+		return err
+	}
+	opts.Runtime = rt
+
+	lookPath := opts.LookPath
+	if lookPath == nil {
+		lookPath = exec.LookPath
+	}
 	if opts.Runner == nil {
-		if _, err := exec.LookPath("rex"); err != nil {
-			return fmt.Errorf("required binary %q not found in PATH", "rex")
-		}
-		if backend == bsq.BackendClaude {
-			if opts.PM {
-				if _, err := exec.LookPath("claude"); err != nil {
-					return fmt.Errorf("required binary %q not found in PATH: %w", "claude", err)
-				}
-			} else if err := CheckClaudeAgentTeams(nil, nil); err != nil {
-				return err
+		switch rt {
+		case bsq.RuntimeRex:
+			if _, err := lookPath("rex"); err != nil {
+				return fmt.Errorf("required binary %q not found in PATH", "rex")
 			}
-		} else if _, err := exec.LookPath("agy"); err != nil {
-			return fmt.Errorf("required binary %q not found in PATH", "agy")
+		case bsq.RuntimeTmux:
+			if _, err := lookPath("tmux"); err != nil {
+				return fmt.Errorf("required binary %q not found in PATH", "tmux")
+			}
+		}
+		if rt != bsq.RuntimeHeadless {
+			if backend == bsq.BackendClaude {
+				if opts.PM {
+					if _, err := lookPath("claude"); err != nil {
+						return fmt.Errorf("required binary %q not found in PATH: %w", "claude", err)
+					}
+				} else if err := CheckClaudeAgentTeams(nil, nil); err != nil {
+					return err
+				}
+			} else if _, err := lookPath("agy"); err != nil {
+				return fmt.Errorf("required binary %q not found in PATH", "agy")
+			}
 		}
 	}
 
 	runner := opts.Runner
 	if runner == nil {
-		runner = &rexUpRunner{}
+		if rtDrv != nil {
+			runner = newRuntimeUpRunner(rtDrv)
+			if opts.ResetRunner == nil {
+				opts.ResetRunner = newRuntimeResetRunner(rtDrv)
+			}
+		} else {
+			runner = &rexUpRunner{}
+		}
 	}
 	stateDir := resolveStateDir(opts.StateDir)
 	selfBin := resolveSelfBin(opts.SelfBin)
@@ -740,7 +769,7 @@ func RunUp(opts UpOptions) error {
 	}
 
 	if opts.PM {
-		if err := CheckSinglePMGuardrail(opts.Project, opts.Force, fleet.FleetOptions{Project: opts.Project, StateDir: stateDir, LocalOnly: opts.Runner != nil}, os.Stderr); err != nil {
+		if err := CheckSinglePMGuardrail(opts.Project, opts.Force, fleet.FleetOptions{Project: opts.Project, StateDir: stateDir, LocalOnly: opts.Runner != nil || rtDrv != nil}, os.Stderr); err != nil {
 			return err
 		}
 	}
@@ -782,7 +811,9 @@ func RunUp(opts UpOptions) error {
 			return fmt.Errorf("auto-install %s backend: %w", backend, installErr)
 		}
 	}
-	CheckRexInitLuaTip(home, xdgConfigHome, nil, stdout)
+	if rt == bsq.RuntimeRex {
+		CheckRexInitLuaTip(home, xdgConfigHome, nil, stdout)
+	}
 
 	rulesPath, err := ensureBackendRules(home, backend, opts.PM)
 	if err != nil {

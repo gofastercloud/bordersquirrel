@@ -12,6 +12,7 @@ import (
 
 	"github.com/gofastercloud/bordersquirrel/internal/bsq"
 	"github.com/gofastercloud/bordersquirrel/internal/fleet"
+	"github.com/gofastercloud/bordersquirrel/internal/runtime"
 )
 
 // DownTargetKind describes how a targeted BorderSquirrel Rex session or tab is shut down.
@@ -38,6 +39,8 @@ type DownTarget struct {
 // DownOptions configures RunDown.
 type DownOptions struct {
 	Project, Session, Workdir, StateDir, PortStateDir, ScratchRoot, BrainDir, ClaudeDir string
+	Runtime                                                                             bsq.Runtime
+	RuntimeDriver                                                                       runtime.Driver
 	DryRun, Force                                                                       bool
 	ProtectedPGIDs                                                                      []int
 	Getenv                                                                              func(string) string
@@ -104,16 +107,59 @@ func RunDown(opts DownOptions) (DownResult, error) {
 	}
 	metaMap := bsq.ReadSessionMetaDir(stateDir)
 
-	report := fleet.DiscoverFleet(fleet.FleetOptions{
-		LocalOnly: true, Runner: opts.Runner, StateDir: stateDir, BrainDir: opts.BrainDir, ClaudeDir: opts.ClaudeDir,
-	})
-	if err := report.LocalError(); err != nil {
-		return res, fmt.Errorf("discover local rex sessions: %w", err)
+	rt, rtDrv, err := resolveRuntimeDriver(string(opts.Runtime), opts.Workdir, getenv, opts.RuntimeDriver)
+	if err != nil {
+		return res, err
 	}
-	for _, u := range report.UnreachableHosts {
-		if u.Host == "local" && bsq.IsPermissionError(errors.New(u.Error)) {
-			return res, fmt.Errorf("discover local rex sessions: %s", u.Error)
+	opts.Runtime = rt
+
+	var discoveredSessions []fleet.FleetSession
+	if rtDrv != nil && opts.Runner == nil {
+		rtSessions, err := rtDrv.ListSessions(context.Background())
+		if err != nil {
+			return res, fmt.Errorf("discover local %s sessions: %w", rtDrv.Name(), err)
 		}
+		for _, s := range rtSessions {
+			fs := fleet.FleetSession{Session: s.Label}
+			if m, ok := metaMap[s.Label]; ok {
+				fs.Project = m.Project
+				fs.Role = m.Role
+				fs.ParentSession = m.ParentSession
+				fs.WindowID = m.WindowID
+				fs.WindowName = m.WindowName
+			}
+			discoveredSessions = append(discoveredSessions, fs)
+		}
+		// Include member tabs stored in metaMap whose parent session is live.
+		liveSet := make(map[string]bool, len(rtSessions))
+		for _, s := range rtSessions {
+			liveSet[s.Label] = true
+		}
+		for _, m := range metaMap {
+			if m.ParentSession != "" && liveSet[m.ParentSession] && !liveSet[m.Session] {
+				discoveredSessions = append(discoveredSessions, fleet.FleetSession{
+					Session:       m.Session,
+					ParentSession: m.ParentSession,
+					WindowID:      m.WindowID,
+					WindowName:    m.WindowName,
+					Project:       m.Project,
+					Role:          m.Role,
+				})
+			}
+		}
+	} else {
+		report := fleet.DiscoverFleet(fleet.FleetOptions{
+			LocalOnly: true, Runner: opts.Runner, StateDir: stateDir, BrainDir: opts.BrainDir, ClaudeDir: opts.ClaudeDir,
+		})
+		if err := report.LocalError(); err != nil {
+			return res, fmt.Errorf("discover local rex sessions: %w", err)
+		}
+		for _, u := range report.UnreachableHosts {
+			if u.Host == "local" && bsq.IsPermissionError(errors.New(u.Error)) {
+				return res, fmt.Errorf("discover local rex sessions: %s", u.Error)
+			}
+		}
+		discoveredSessions = report.Sessions
 	}
 
 	associated := make(map[string]bool)
@@ -130,7 +176,7 @@ func RunDown(opts DownOptions) (DownResult, error) {
 		}
 		seenTargets := make(map[string]bool)
 		hasPMTab := false
-		for _, s := range report.Sessions {
+		for _, s := range discoveredSessions {
 			if s.Project != project && s.Session != pmSession && s.ParentSession != pmSession {
 				continue
 			}
@@ -160,7 +206,7 @@ func RunDown(opts DownOptions) (DownResult, error) {
 				associated[m.Session] = true
 			}
 		}
-		for _, s := range report.Sessions {
+		for _, s := range discoveredSessions {
 			if s.Session == session {
 				if w := formatActiveWorkerWarning(s); w != "" {
 					activeWarnings = append(activeWarnings, w)
@@ -213,11 +259,23 @@ func RunDown(opts DownOptions) (DownResult, error) {
 	}
 	killSession := opts.RexKill
 	if killSession == nil {
-		killSession = defaultRexKillSession
+		if rtDrv != nil {
+			killSession = func(s string) error {
+				return rtDrv.KillSession(context.Background(), s)
+			}
+		} else {
+			killSession = defaultRexKillSession
+		}
 	}
 	closeWindow := opts.RexCloseWindow
 	if closeWindow == nil {
-		closeWindow = defaultRexCloseWindow
+		if rtDrv != nil {
+			closeWindow = func(host, win string) error {
+				return rtDrv.CloseWindow(context.Background(), host, win)
+			}
+		} else {
+			closeWindow = defaultRexCloseWindow
+		}
 	}
 
 	for _, t := range targets {
@@ -280,7 +338,7 @@ func RunDown(opts DownOptions) (DownResult, error) {
 		}
 	}
 	addGCWorkdir(opts.Workdir)
-	for _, s := range report.Sessions {
+	for _, s := range discoveredSessions {
 		if associated[s.Session] && s.Host == "local" {
 			addGCWorkdir(s.Workspace)
 		}

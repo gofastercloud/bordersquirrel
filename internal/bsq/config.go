@@ -791,6 +791,38 @@ const (
 	BackendACP    Backend = "acp"
 )
 
+// EnvRuntime is the environment variable selecting the terminal multiplexer runtime.
+const (
+	EnvRuntime     = "BSQ_RUNTIME"
+	DefaultRuntime = "rex"
+)
+
+// Runtime identifies the terminal multiplexer / session runtime backend.
+type Runtime string
+
+const (
+	RuntimeRex      Runtime = "rex"
+	RuntimeTmux     Runtime = "tmux"
+	RuntimeHeadless Runtime = "headless"
+)
+
+// ResolveRuntime resolves the configured session runtime from explicit flag or BSQ_RUNTIME.
+func ResolveRuntime(explicit string) (Runtime, error) {
+	return ResolveRuntimeConfig(explicit, "", nil)
+}
+
+// ResolveRuntimeConfig resolves the session runtime from explicit flag, getenv(BSQ_RUNTIME),
+// or bsq.env in workdir, defaulting to RuntimeRex.
+func ResolveRuntimeConfig(explicit, workdir string, getenv func(string) string) (Runtime, error) {
+	raw := ResolveStringConfig(explicit, workdir, EnvRuntime, DefaultRuntime, getenv)
+	switch r := Runtime(strings.ToLower(raw)); r {
+	case RuntimeRex, RuntimeTmux, RuntimeHeadless:
+		return r, nil
+	default:
+		return "", fmt.Errorf("invalid runtime %q: must be %q, %q, or %q", raw, RuntimeRex, RuntimeTmux, RuntimeHeadless)
+	}
+}
+
 // ResolveBackend resolves the configured backend from explicit flag or BSQ_BACKEND.
 func ResolveBackend(explicit string) (Backend, error) {
 	raw := cmp.Or(strings.TrimSpace(explicit), LookupEnv(nil, "BSQ_BACKEND"))

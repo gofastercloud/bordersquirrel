@@ -6,15 +6,17 @@ import (
 	"os"
 	"strings"
 
+	"github.com/gofastercloud/bordersquirrel/internal/bsq"
 	"github.com/gofastercloud/bordersquirrel/internal/session"
 )
 
 func downUsage(w io.Writer) {
-	fmt.Fprintln(w, `Usage: bsq down [--project <X> | --session <S>] [--dry-run] [--force]
+	fmt.Fprintln(w, `Usage: bsq down [--project <X> | --session <S>] [--runtime <rex|tmux|headless>] [--dry-run] [--force]
 
 Flags:
   --project <X>   Shut down BS-PM-<X> (and all member tabs) plus standalone BS-* sessions for project X
   --session <S>   Shut down a single BorderSquirrel session or member tab (defaults to BSQ_SESSION / current repo)
+  --runtime <R>   Session runtime: rex, tmux, or headless (defaults to BSQ_RUNTIME or rex)
   --dry-run       Show which Rex sessions/tabs and transient leases would be shut down without executing
   --force         Proceed even if agents or builders are currently working`)
 }
@@ -36,6 +38,7 @@ func runDownCmdWithRunner(
 	fs := newFlagSet("down", stderr)
 	projectFlag := fs.String("project", "", "target project name")
 	sessionFlag := fs.String("session", "", "target Rex session name")
+	runtimeFlag := fs.String("runtime", bsq.LookupEnv(nil, bsq.EnvRuntime), "session runtime: rex, tmux, or headless")
 	dryRunFlag := fs.Bool("dry-run", false, "preview shutdown without executing")
 	forceFlag := fs.Bool("force", false, "proceed even if agents/builders are working")
 	fs.Usage = func() { downUsage(stderr) }
@@ -56,9 +59,16 @@ func runDownCmdWithRunner(
 		return 2
 	}
 
+	rt, err := bsq.ResolveRuntime(*runtimeFlag)
+	if err != nil {
+		fmt.Fprintf(stderr, "bsq down: %v\n", err)
+		return 2
+	}
+
 	res, err := runner(session.DownOptions{
 		Project: project,
 		Session: sessionName,
+		Runtime: rt,
 		DryRun:  *dryRunFlag,
 		Force:   *forceFlag,
 		Getenv:  os.Getenv,
