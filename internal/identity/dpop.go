@@ -22,13 +22,13 @@ const (
 )
 
 var (
-	ErrInvalidDPoP       = errors.New("invalid DPoP proof")
-	ErrDPoPReplay        = errors.New("DPoP proof jti replay detected")
-	ErrDPoPKeyMismatch   = errors.New("DPoP JWK thumbprint does not match token cnf.jkt")
+	ErrInvalidDPoP        = errors.New("invalid DPoP proof")
+	ErrDPoPReplay         = errors.New("DPoP proof jti replay detected")
+	ErrDPoPKeyMismatch    = errors.New("DPoP JWK thumbprint does not match token cnf.jkt")
 	ErrDPoPMethodMismatch = errors.New("DPoP htm does not match HTTP method")
-	ErrDPoPURIMismatch   = errors.New("DPoP htu does not match target URI")
-	ErrDPoPATHMismatch   = errors.New("DPoP ath does not match access token hash")
-	ErrDPoPExpired       = errors.New("DPoP proof iat is outside freshness window")
+	ErrDPoPURIMismatch    = errors.New("DPoP htu does not match target URI")
+	ErrDPoPATHMismatch    = errors.New("DPoP ath does not match access token hash")
+	ErrDPoPExpired        = errors.New("DPoP proof iat is outside freshness window")
 )
 
 // Ed25519JWK represents an OKP Ed25519 JSON Web Key.

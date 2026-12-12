@@ -12,13 +12,13 @@ import (
 )
 
 const (
-	DefaultSVIDTTL        = internalid.DefaultSVIDTTL
-	MaxSVIDTTL            = internalid.MaxSVIDTTL
-	MaxDelegationDepth    = internalid.MaxDelegationDepth
-	DefaultDPoPMaxAge     = internalid.DefaultDPoPMaxAge
-	DefaultDPoPClockSkew  = internalid.DefaultDPoPClockSkew
-	NetworkPolicyNone     = internalid.NetworkPolicyNone
-	NetworkPolicyLoopback = internalid.NetworkPolicyLoopback
+	DefaultSVIDTTL         = internalid.DefaultSVIDTTL
+	MaxSVIDTTL             = internalid.MaxSVIDTTL
+	MaxDelegationDepth     = internalid.MaxDelegationDepth
+	DefaultDPoPMaxAge      = internalid.DefaultDPoPMaxAge
+	DefaultDPoPClockSkew   = internalid.DefaultDPoPClockSkew
+	NetworkPolicyNone      = internalid.NetworkPolicyNone
+	NetworkPolicyLoopback  = internalid.NetworkPolicyLoopback
 	NetworkPolicyAllowlist = internalid.NetworkPolicyAllowlist
 
 	RevocationRootSession = internalid.RevocationRootSession
